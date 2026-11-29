@@ -20,6 +20,14 @@ class AudioCandidate:
         self.__dict__.update(kwargs)
 
 
+class SceneManifestItem:
+    pass
+
+
+class FfmpegEpisodeRequest:
+    pass
+
+
 def load_functions(*names):
     wanted = set(names) | {
         "_normalize_audio_token",
@@ -46,6 +54,8 @@ def load_functions(*names):
         "Tuple": Tuple,
         "AudioCandidate": AudioCandidate,
         "SfxTrackItem": SfxTrackItem,
+        "SceneManifestItem": SceneManifestItem,
+        "FfmpegEpisodeRequest": FfmpegEpisodeRequest,
         "AUDIO_LICENSE_ALLOWLIST": {
             "cc0",
             "public_domain",
