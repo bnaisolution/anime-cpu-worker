@@ -35,6 +35,7 @@ MAX_DOWNLOAD_BYTES = int(os.getenv("WORKER_MAX_DOWNLOAD_BYTES", str(200 * 1024 *
 SVARA_MODEL_ID = os.getenv("SVARA_MODEL_ID", "kenpath/svara-tts-v1")
 SNAC_MODEL_ID = os.getenv("SNAC_MODEL_ID", "hubertsiuzdak/snac_24khz")
 VITS_HINDI_MODEL_ID = os.getenv("VITS_HINDI_MODEL_ID", "facebook/mms-tts-hin")
+VITS_ENGLISH_MODEL_ID = os.getenv("VITS_ENGLISH_MODEL_ID", "facebook/mms-tts-eng")
 # Set SVARA_ENGINE_MODE="FULL_LLM" on 16GB+ RAM or GPU; "FAST_CPU_VITS" on 7GB GitHub Actions CPU
 SVARA_ENGINE_MODE = os.getenv("SVARA_ENGINE_MODE", "AUTO")
 
@@ -104,6 +105,7 @@ class TtsSynthesisRequest(BaseModel):
     episode_no: int
     scene_order: int
     provider: str = "Svara TTS"
+    language: str = "hi"
     voice_text: str
     voice_id: str = "svara_hi_male_hero_01"
     emotion: str = "neutral"
@@ -120,9 +122,22 @@ class SfxTrackItem(BaseModel):
 
 class SceneManifestItem(BaseModel):
     scene_order: int
+    parent_scene_order: Optional[int] = None
+    shot_id: Optional[str] = None
+    shot_order: Optional[int] = None
+    shot_type: Optional[str] = None
+    camera_idx: Optional[int] = None
+    transition_in: Optional[str] = None
+    transition_out: Optional[str] = None
+    first_frame_url: Optional[str] = None
+    last_frame_url: Optional[str] = None
     duration_sec: float = 5.0
     routing_type: str = "STATIC"
     camera_motion_type: str = "KEN_BURNS"
+    camera_json: Optional[Dict[str, Any]] = None
+    continuity_json: Optional[Dict[str, Any]] = None
+    scene_state_json: Optional[Dict[str, Any]] = None
+    keyframe_url: Optional[str] = None
     video_input_url: Optional[str] = None
     image_input_url: Optional[str] = None
     voice_audio_url: Optional[str] = None
@@ -370,19 +385,22 @@ def load_svara_llm_engine():
     return TTS_CACHE["svara_llm"]
 
 
-def load_fast_hindi_vits_engine():
-    if "hindi_vits" in TTS_CACHE:
-        return TTS_CACHE["hindi_vits"]
+def load_fast_vits_engine(language: str = "hi"):
+    normalized_language = "en" if str(language).lower().startswith("en") else "hi"
+    cache_key = "english_vits" if normalized_language == "en" else "hindi_vits"
+    if cache_key in TTS_CACHE:
+        return TTS_CACHE[cache_key]
 
     from transformers import VitsModel, AutoTokenizer
 
+    model_id = VITS_ENGLISH_MODEL_ID if normalized_language == "en" else VITS_HINDI_MODEL_ID
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[SVARA-VITS] Loading dev/test VITS fallback {VITS_HINDI_MODEL_ID} on {device}...")
-    tokenizer = AutoTokenizer.from_pretrained(VITS_HINDI_MODEL_ID)
-    model = VitsModel.from_pretrained(VITS_HINDI_MODEL_ID).to(device)
+    print(f"[SVARA-VITS] Loading dev/test VITS fallback {model_id} ({normalized_language}) on {device}...")
+    tokenizer = AutoTokenizer.from_pretrained(model_id)
+    model = VitsModel.from_pretrained(model_id).to(device)
     model.eval()
-    TTS_CACHE["hindi_vits"] = (tokenizer, model, device)
-    return TTS_CACHE["hindi_vits"]
+    TTS_CACHE[cache_key] = (tokenizer, model, device)
+    return TTS_CACHE[cache_key]
 
 
 def decode_svara_snac_tokens(generated_ids: List[int], snac_model: Any, device: str) -> Optional[np.ndarray]:
@@ -438,11 +456,13 @@ def synthesize_open_source_speech(
     voice_id: str,
     emotion: str,
     raw_wav_path: str,
+    language: str = "hi",
 ) -> str:
     """Runs Svara-TTS v1 (or fast VITS on low-RAM CPU runners) with zero Microsoft/Edge code."""
     profile = VOICE_ACOUSTIC_MAP.get(voice_id, VOICE_ACOUSTIC_MAP["svara_hi_male_hero_01"])
     emotion_tag = EMOTION_TAG_MAP.get(emotion.lower(), "neutral")
-    use_full_svara = (
+    normalized_language = "en" if str(language).lower().startswith("en") else "hi"
+    use_full_svara = normalized_language == "hi" and (
         SVARA_ENGINE_MODE.upper() == "FULL_LLM"
         or (SVARA_ENGINE_MODE.upper() == "AUTO" and torch.cuda.is_available())
     )
@@ -472,8 +492,8 @@ def synthesize_open_source_speech(
                 print(f"[SVARA LLM FALLBACK TO VITS] {e}")
 
         # Commercial-Safe Open-Source VITS Synthesis (Runs in <0.8s on GitHub Actions CPU)
-        tokenizer, model, device = load_fast_hindi_vits_engine()
-        norm_text = roman_hinglish_to_devanagari_fallback(text.strip())
+        tokenizer, model, device = load_fast_vits_engine(normalized_language)
+        norm_text = roman_hinglish_to_devanagari_fallback(text.strip()) if normalized_language == "hi" else text.strip()
         inputs = tokenizer(norm_text, return_tensors="pt").to(device)
         with torch.inference_mode():
             output = model(**inputs).waveform
@@ -496,7 +516,7 @@ def run_tts_pipeline(req: TtsSynthesisRequest) -> Dict[str, Any]:
             tmpdir, f"proj_{req.project_id[:8]}_ep{req.episode_no}_sc{req.scene_order}_voice.wav"
         )
 
-        synthesize_open_source_speech(req.voice_text, req.voice_id, req.emotion, raw_wav)
+        synthesize_open_source_speech(req.voice_text, req.voice_id, req.emotion, raw_wav, req.language)
 
         # Combine character base pitch/rate with scene emotion multipliers from storywf03
         total_pitch = max(
@@ -543,22 +563,29 @@ def run_tts_pipeline(req: TtsSynthesisRequest) -> Dict[str, Any]:
 
         caption = (
             f"🎙️ [{req.provider}] Project: {req.project_id} | Ep: {req.episode_no} | "
-            f"Scene: {req.scene_order} | Voice: {req.voice_id} ({req.emotion})"
+            f"Scene: {req.scene_order} | Voice: {req.voice_id} ({req.emotion}) | Language: {req.language}"
         )
         tg_res = deliver_output(final_wav, caption, req.telegram_upload)
-        full_svara = SVARA_ENGINE_MODE.upper() == "FULL_LLM" or (
-            SVARA_ENGINE_MODE.upper() == "AUTO" and torch.cuda.is_available()
+        normalized_language = "en" if str(req.language).lower().startswith("en") else "hi"
+        full_svara = normalized_language == "hi" and (
+            SVARA_ENGINE_MODE.upper() == "FULL_LLM"
+            or (SVARA_ENGINE_MODE.upper() == "AUTO" and torch.cuda.is_available())
         )
         license_label = (
             "Apache-2.0 (Svara-TTS/SNAC)"
             if full_svara
-            else "CC-BY-NC-4.0 (MMS Hindi VITS; DEV/TEST ONLY)"
+            else (
+                "CC-BY-NC-4.0 (MMS English VITS; DEV/TEST ONLY)"
+                if normalized_language == "en"
+                else "CC-BY-NC-4.0 (MMS Hindi VITS; DEV/TEST ONLY)"
+            )
         )
 
         return {
             "ok": True,
             "provider": req.provider,
             "license": license_label,
+            "language": normalized_language,
             "voice_id": req.voice_id,
             "duration_sec": round(duration_sec, 2),
             "file_size_bytes": file_size,
@@ -1004,6 +1031,20 @@ def render_single_scene_segment(
         "sfx_path": seg_sfx_out,
         "duration_sec": scene_dur,
         "subtitle_text": sc.subtitle_text,
+        "scene_order": sc.scene_order,
+        "parent_scene_order": sc.parent_scene_order,
+        "shot_id": sc.shot_id,
+        "shot_order": sc.shot_order,
+        "shot_type": sc.shot_type,
+        "camera_idx": sc.camera_idx,
+        "transition_in": sc.transition_in,
+        "transition_out": sc.transition_out,
+        "first_frame_url": sc.first_frame_url,
+        "last_frame_url": sc.last_frame_url,
+        "camera_json": sc.camera_json,
+        "continuity_json": sc.continuity_json,
+        "scene_state_json": sc.scene_state_json,
+        "keyframe_url": sc.keyframe_url,
     }
 
 
@@ -1017,7 +1058,10 @@ def render_episode(req: FfmpegEpisodeRequest):
 
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
-            sorted_scenes = sorted(req.scenes_manifest, key=lambda x: x.scene_order)
+            sorted_scenes = sorted(
+                req.scenes_manifest,
+                key=lambda x: (x.scene_order, x.shot_order if x.shot_order is not None else 0),
+            )
             rendered_segments = []
             subtitle_events = []
             cursor_sec = 0.0
@@ -1163,6 +1207,27 @@ def render_episode(req: FfmpegEpisodeRequest):
                 "telegram_url": tg_res["telegram_url"],
                 "final_video_url": tg_res["telegram_url"],
                 "output_url": tg_res["telegram_url"],
+                "shots_rendered": len(sorted_scenes),
+                "artifact_manifest": [
+                    {
+                        "scene_order": seg.get("scene_order"),
+                        "parent_scene_order": seg.get("parent_scene_order"),
+                        "shot_id": seg.get("shot_id"),
+                        "shot_order": seg.get("shot_order"),
+                        "shot_type": seg.get("shot_type"),
+                        "camera_idx": seg.get("camera_idx"),
+                        "transition_in": seg.get("transition_in"),
+                        "transition_out": seg.get("transition_out"),
+                        "first_frame_url": seg.get("first_frame_url"),
+                        "last_frame_url": seg.get("last_frame_url"),
+                        "duration_sec": seg.get("duration_sec"),
+                        "keyframe_url": seg.get("keyframe_url"),
+                        "camera_json": seg.get("camera_json"),
+                        "continuity_json": seg.get("continuity_json"),
+                        "scene_state_json": seg.get("scene_state_json"),
+                    }
+                    for seg in rendered_segments
+                ],
             }
     except subprocess.CalledProcessError as cpe:
         raise HTTPException(status_code=500, detail=f"FFmpeg execution error: {cpe}")
