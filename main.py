@@ -777,18 +777,46 @@ def measure_audio_stats(path: str) -> Dict[str, Any]:
                 text=True,
                 timeout=180,
             )
-            integrated_match = re.search(
+            integrated_matches = re.findall(
                 r"I:\s*(-?[\d.]+)\s*LUFS", loudness_proc.stderr
             )
             peak_match = re.search(
                 r"Peak:\s*(-?[\d.]+)\s*dBFS", loudness_proc.stderr
             )
-            if integrated_match:
-                stats["integrated_lufs"] = float(integrated_match.group(1))
+            if integrated_matches:
+                stats["integrated_lufs"] = float(integrated_matches[-1])
             if peak_match:
                 stats["true_peak_db"] = float(peak_match.group(1))
         except Exception as exc:
             print(f"[WARN] ebur128 measurement failed: {exc}")
+
+        try:
+            probe_proc = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a:0",
+                    "-show_entries",
+                    "stream=sample_rate,channels",
+                    "-of",
+                    "json",
+                    path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            streams = (json.loads(probe_proc.stdout or "{}").get("streams") or [])
+            if streams:
+                stream = streams[0]
+                if stream.get("sample_rate"):
+                    stats["sample_rate_hz"] = int(stream["sample_rate"])
+                if stream.get("channels"):
+                    stats["channels"] = int(stream["channels"])
+        except Exception as exc:
+            print(f"[WARN] audio stream probe failed: {exc}")
     except Exception as exc:  # measurement must never fail the render
         print(f"[WARN] audio measurement failed: {exc}")
     return stats

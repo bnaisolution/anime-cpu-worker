@@ -1,5 +1,6 @@
 import ast
 import ipaddress
+import json
 import os
 import pathlib
 import re
@@ -400,6 +401,44 @@ def test_measure_audio_stats_parses_ffmpeg_volumedetect():
     assert stats["max_volume_db"] == -0.05
     assert stats["clipping_detected"] is True
     assert stats["measured"] is True
+
+
+def test_measure_audio_stats_uses_ebur128_summary_and_audio_stream_probe():
+    namespace = load_functions("measure_audio_stats")
+    namespace["re"] = re
+    namespace["json"] = json
+
+    class VolResult:
+        stderr = "mean_volume: -18.4 dB\nmax_volume: -0.05 dB\n"
+
+    class LoudResult:
+        stderr = (
+            "t: 0.1 I: -70.0 LUFS TPK: -3.1 dBFS\n"
+            "Summary:\n"
+            "  Integrated loudness:\n"
+            "    I:         -16.0 LUFS\n"
+            "  True peak:\n"
+            "    Peak:       -3.1 dBFS\n"
+        )
+
+    class ProbeResult:
+        stdout = '{"streams":[{"sample_rate":"48000","channels":2}]}'
+
+    def fake_run(args, **kwargs):
+        if "volumedetect" in args:
+            return VolResult()
+        if "ebur128=peak=true" in args:
+            return LoudResult()
+        if "ffprobe" in args:
+            return ProbeResult()
+        raise AssertionError(args)
+
+    namespace["subprocess"] = types.SimpleNamespace(run=fake_run)
+    stats = namespace["measure_audio_stats"]("master.mp4")
+    assert stats["integrated_lufs"] == -16.0
+    assert stats["true_peak_db"] == -3.1
+    assert stats["sample_rate_hz"] == 48000
+    assert stats["channels"] == 2
 
 
 def test_measure_audio_stats_fails_safe():
