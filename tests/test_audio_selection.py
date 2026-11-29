@@ -77,6 +77,7 @@ def load_functions(*names):
         "DEFAULT_BGM_TRACK": "PIXABAY_YT_AMBIENT_01",
         "DEFAULT_BGM_URL": "https://example.test/default.wav",
         "DEFAULT_BGM_LICENSE": "CC0",
+        "AUDIO_ANTI_REPEAT_ENABLED": True,
         "DEFAULT_AUDIO_COOLDOWN_EPISODES": 8,
         "DEFAULT_AUDIO_COOLDOWN_SCENES": 2,
         "DEFAULT_SFX_MAX_PER_EPISODE": 12,
@@ -327,3 +328,35 @@ def test_cooldown_gracefully_reuses_least_recent_when_pool_is_exhausted():
             for row in logs
             if row.get("resolved_url")
         )
+
+
+def test_anti_repeat_flag_disables_cpu_selection():
+    namespace = load_functions("select_audio_for_scenes")
+    namespace["AUDIO_ANTI_REPEAT_ENABLED"] = False
+    select = namespace["select_audio_for_scenes"]
+    req = types.SimpleNamespace(
+        project_id="p1",
+        episode_no=1,
+        audio_selection=types.SimpleNamespace(
+            bgm_candidates=[_audio_candidate("BGM", 0)],
+            sfx_candidates=[_audio_candidate("SFX", 0)],
+            recent_usage=[],
+            cooldown_episodes=8,
+            cooldown_scenes=2,
+            license_allowlist=[],
+            sfx_max_per_episode=12,
+            sfx_max_per_scene=3,
+        ),
+    )
+    scene = types.SimpleNamespace(
+        scene_order=1,
+        bgm_hint={"category": "cinematic_anime", "mood": "neutral"},
+        sfx_hint=["rain"],
+        bgm_track_url=None,
+        bgm_tier=None,
+        sfx_tracks=[],
+    )
+    logs = select(req, [scene])
+    assert logs == []
+    assert scene.bgm_track_url is None
+    assert scene.sfx_tracks == []

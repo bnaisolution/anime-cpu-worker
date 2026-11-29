@@ -68,6 +68,12 @@ DEFAULT_BGM_URL = os.getenv(
     "https://raw.githubusercontent.com/bnaisolution/anime-audio-assets/main/bgm/default_ambient.wav",
 )
 DEFAULT_BGM_LICENSE = "CC0"
+AUDIO_ANTI_REPEAT_ENABLED = os.getenv("AUDIO_ANTI_REPEAT_ENABLED", "true").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
 DEFAULT_AUDIO_COOLDOWN_EPISODES = int(os.getenv("AUDIO_COOLDOWN_EPISODES", "8"))
 DEFAULT_AUDIO_COOLDOWN_SCENES = int(os.getenv("AUDIO_COOLDOWN_SCENES", "2"))
 DEFAULT_SFX_MAX_PER_EPISODE = int(os.getenv("AUDIO_SFX_MAX_PER_EPISODE", "12"))
@@ -996,6 +1002,8 @@ def select_audio_for_scenes(
     """Authoritative CPU-side BGM/SFX selection with license and cooldown checks."""
     config = getattr(req, "audio_selection", None)
     if not config:
+        return []
+    if not AUDIO_ANTI_REPEAT_ENABLED:
         return []
 
     allowlist = config.license_allowlist or []
