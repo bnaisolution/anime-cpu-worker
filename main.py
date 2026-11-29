@@ -2,6 +2,7 @@
 import os
 import ipaddress
 import json
+import re
 import shutil
 import socket
 import tempfile
@@ -38,6 +39,45 @@ VITS_HINDI_MODEL_ID = os.getenv("VITS_HINDI_MODEL_ID", "facebook/mms-tts-hin")
 VITS_ENGLISH_MODEL_ID = os.getenv("VITS_ENGLISH_MODEL_ID", "facebook/mms-tts-eng")
 # Set SVARA_ENGINE_MODE="FULL_LLM" on 16GB+ RAM or GPU; "FAST_CPU_VITS" on 7GB GitHub Actions CPU
 SVARA_ENGINE_MODE = os.getenv("SVARA_ENGINE_MODE", "AUTO")
+
+# Commercial-safe BGM/SFX licensing. Unknown or non-commercial licenses are rejected.
+AUDIO_LICENSE_ALLOWLIST = {
+    "cc0",
+    "cc0_1_0",
+    "public_domain",
+    "public_domain_1_0",
+    "royalty_free",
+    "royalty_free_license",
+    "cc_by",
+    "cc_by_4_0",
+    "cc_by_sa",
+    "cc_by_sa_4_0",
+}
+AUDIO_LICENSE_DENYLIST = {
+    "cc_by_nc",
+    "cc_by_nc_4_0",
+    "cc_by_nc_sa",
+    "cc_by_nc_sa_4_0",
+    "nc",
+    "noncommercial",
+    "non_commercial",
+}
+DEFAULT_BGM_TRACK = "PIXABAY_YT_AMBIENT_01"
+DEFAULT_BGM_URL = os.getenv(
+    "AUDIO_DEFAULT_BGM_URL",
+    "https://raw.githubusercontent.com/bnaisolution/anime-audio-assets/main/bgm/default_ambient.wav",
+)
+DEFAULT_BGM_LICENSE = "CC0"
+DEFAULT_AUDIO_COOLDOWN_EPISODES = int(os.getenv("AUDIO_COOLDOWN_EPISODES", "8"))
+DEFAULT_AUDIO_COOLDOWN_SCENES = int(os.getenv("AUDIO_COOLDOWN_SCENES", "2"))
+DEFAULT_SFX_MAX_PER_EPISODE = int(os.getenv("AUDIO_SFX_MAX_PER_EPISODE", "12"))
+DEFAULT_SFX_MAX_PER_SCENE = int(os.getenv("AUDIO_SFX_MAX_PER_SCENE", "3"))
+VOICE_MASTER_FILTER = (
+    "highpass=f=80,"
+    "acompressor=threshold=0.125:ratio=3:attack=20:release=250,"
+    "loudnorm=I=-18:TP=-2:LRA=11,"
+    "aresample=48000"
+)
 
 TTS_LOCK = threading.Lock()
 TTS_CACHE: Dict[str, Any] = {}
@@ -118,6 +158,40 @@ class SfxTrackItem(BaseModel):
     sfx_code: str = "DEFAULT_SILENCE_00"
     audio_url: Optional[str] = None
     fallback_tier: Optional[str] = None
+    license: Optional[str] = None
+    attribution_required: bool = False
+
+
+class AudioCandidate(BaseModel):
+    id: Optional[str] = None
+    track_name: Optional[str] = None
+    sfx_name: Optional[str] = None
+    genre: Optional[str] = None
+    mood: Optional[str] = None
+    category: Optional[str] = None
+    file_url: Optional[str] = None
+    license: Optional[str] = None
+    attribution_required: bool = False
+    usage_count: int = 0
+
+
+class AudioUsageRow(BaseModel):
+    audio_type: Optional[str] = None
+    resolved_url: Optional[str] = None
+    resolved_code: Optional[str] = None
+    episode_no: Optional[int] = None
+    created_at: Optional[str] = None
+
+
+class AudioSelectionConfig(BaseModel):
+    bgm_candidates: List[AudioCandidate] = []
+    sfx_candidates: List[AudioCandidate] = []
+    recent_usage: List[AudioUsageRow] = []
+    cooldown_episodes: int = DEFAULT_AUDIO_COOLDOWN_EPISODES
+    cooldown_scenes: int = DEFAULT_AUDIO_COOLDOWN_SCENES
+    license_allowlist: List[str] = []
+    sfx_max_per_episode: int = DEFAULT_SFX_MAX_PER_EPISODE
+    sfx_max_per_scene: int = DEFAULT_SFX_MAX_PER_SCENE
 
 
 class SceneManifestItem(BaseModel):
@@ -146,6 +220,8 @@ class SceneManifestItem(BaseModel):
     voice_audio_telegram_file_id: Optional[str] = None
     has_dialogue: bool = False
     subtitle_text: str = ""
+    bgm_hint: Optional[Dict[str, Any]] = None
+    sfx_hint: List[str] = []
     bgm_track_url: Optional[str] = None
     bgm_tier: Optional[str] = None
     sfx_tracks: List[SfxTrackItem] = []
@@ -158,11 +234,12 @@ class FfmpegEpisodeRequest(BaseModel):
     target_duration_sec: Optional[float] = None
     ducking_db: float = -8.0
     crossfade_ms: int = 500
-    target_loudness_lufs: float = -14.0
+    target_loudness_lufs: float = -16.0
     burn_subtitles: bool = True
     filter_complex: Optional[str] = None
     raw_ffmpeg_command: Optional[str] = None
     scenes_manifest: List[SceneManifestItem]
+    audio_selection: Optional[AudioSelectionConfig] = None
     telegram_upload: Optional[TelegramUploadConfig] = None
 
 
@@ -676,6 +753,36 @@ def measure_audio_stats(path: str) -> Dict[str, Any]:
             stats["max_volume_db"] = float(max_match.group(1))
             stats["clipping_detected"] = float(max_match.group(1)) >= -0.1
         stats["measured"] = bool(mean_match and max_match)
+
+        try:
+            loudness_proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-i",
+                    path,
+                    "-af",
+                    "ebur128=peak=true",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            integrated_match = re.search(
+                r"I:\s*(-?[\d.]+)\s*LUFS", loudness_proc.stderr
+            )
+            peak_match = re.search(
+                r"Peak:\s*(-?[\d.]+)\s*dBFS", loudness_proc.stderr
+            )
+            if integrated_match:
+                stats["integrated_lufs"] = float(integrated_match.group(1))
+            if peak_match:
+                stats["true_peak_db"] = float(peak_match.group(1))
+        except Exception as exc:
+            print(f"[WARN] ebur128 measurement failed: {exc}")
     except Exception as exc:  # measurement must never fail the render
         print(f"[WARN] audio measurement failed: {exc}")
     return stats
@@ -692,6 +799,325 @@ def fit_voice_to_scene(voice_dur: float, planned_dur: float) -> Tuple[float, str
         return fitted, f"apad=whole_dur={fitted:.2f}"
     tempo = min(1.25, max(1.0, voice / max(0.5, planned - 0.10)))
     return planned, f"atempo={tempo:.3f},apad=whole_dur={planned:.2f}"
+
+
+def _normalize_audio_token(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
+
+
+def _is_commercial_license_allowed(value: Any, allowlist: Optional[List[str]] = None) -> bool:
+    normalized = _normalize_audio_token(value)
+    if not normalized:
+        return False
+    if (
+        normalized in AUDIO_LICENSE_DENYLIST
+        or "noncommercial" in normalized
+        or normalized.endswith("_nc")
+        or "_nc_" in normalized
+    ):
+        return False
+    allowed = {
+        _normalize_audio_token(item)
+        for item in (allowlist or [])
+        if _normalize_audio_token(item)
+    }
+    if allowed:
+        return normalized in allowed
+    return normalized in AUDIO_LICENSE_ALLOWLIST
+
+
+def _candidate_score(
+    candidate: AudioCandidate,
+    recent_episode_by_url: Dict[str, int],
+    current_episode: int,
+    cooldown_episodes: int,
+) -> Tuple[int, int, str, str]:
+    url = (candidate.file_url or "").strip()
+    last_episode = int(recent_episode_by_url.get(url, -10**9))
+    in_cooldown = 1 if last_episode >= 0 and (current_episode - last_episode) <= max(1, cooldown_episodes) else 0
+    usage_count = max(0, int(getattr(candidate, "usage_count", 0) or 0))
+    label = getattr(candidate, "track_name", None) or getattr(candidate, "sfx_name", None) or ""
+    return (in_cooldown, usage_count, label, url)
+
+
+def _select_bgm_candidate(
+    scene: SceneManifestItem,
+    candidates: List[AudioCandidate],
+    recent_episode_by_url: Dict[str, int],
+    previous_url: Optional[str],
+    allowlist: Optional[List[str]],
+    cooldown_episodes: int,
+    current_episode: int,
+) -> Tuple[AudioCandidate, str, str]:
+    requested_category = _normalize_audio_token((scene.bgm_hint or {}).get("category") or "cinematic_anime")
+    requested_mood = _normalize_audio_token((scene.bgm_hint or {}).get("mood") or "neutral")
+
+    eligible = [
+        candidate
+        for candidate in candidates
+        if (candidate.file_url or "").strip()
+        and _is_commercial_license_allowed(candidate.license, allowlist)
+    ]
+    exact = [
+        candidate
+        for candidate in eligible
+        if _normalize_audio_token(candidate.genre) == requested_category
+        and _normalize_audio_token(candidate.mood) == requested_mood
+    ]
+    category = [
+        candidate
+        for candidate in eligible
+        if _normalize_audio_token(candidate.genre) == requested_category
+    ]
+    pool = exact or category or eligible
+    if previous_url:
+        without_previous = [candidate for candidate in pool if (candidate.file_url or "").strip() != previous_url]
+        if without_previous:
+            pool = without_previous
+
+    if not pool:
+        fallback = AudioCandidate(
+            track_name=DEFAULT_BGM_TRACK,
+            genre=requested_category,
+            mood=requested_mood,
+            file_url=DEFAULT_BGM_URL,
+            license=DEFAULT_BGM_LICENSE,
+            usage_count=0,
+        )
+        return fallback, "TIER_3_DEFAULT_CC0", "no_eligible_licensed_candidate"
+
+    scored = sorted(
+        pool,
+        key=lambda candidate: _candidate_score(
+            candidate, recent_episode_by_url, current_episode, cooldown_episodes
+        ),
+    )
+    selected = scored[0]
+    if exact:
+        tier = "TIER_1_EXACT_CATEGORY_MOOD"
+    elif category:
+        tier = "TIER_2_CATEGORY_ONLY"
+    else:
+        tier = "TIER_3_LICENSE_SAFE"
+    reason = "cooldown_exhausted_least_recent" if all(
+        _candidate_score(candidate, recent_episode_by_url, current_episode, cooldown_episodes)[0]
+        for candidate in pool
+    ) else "licensed_candidate_selected"
+    return selected, tier, reason
+
+
+def _select_sfx_candidate(
+    query: str,
+    candidates: List[AudioCandidate],
+    recent_episode_by_url: Dict[str, int],
+    used_urls: set,
+    allowlist: Optional[List[str]],
+    cooldown_episodes: int,
+    current_episode: int,
+) -> Tuple[Optional[AudioCandidate], str, str]:
+    normalized_query = _normalize_audio_token(query)
+    if not normalized_query:
+        return None, "TIER_3_SILENCE_FALLBACK", "empty_sfx_hint"
+
+    eligible = [
+        candidate
+        for candidate in candidates
+        if (candidate.file_url or "").strip()
+        and _is_commercial_license_allowed(candidate.license, allowlist)
+        and (candidate.file_url or "").strip() not in used_urls
+    ]
+    exact = [
+        candidate
+        for candidate in eligible
+        if _normalize_audio_token(candidate.sfx_name) == normalized_query
+    ]
+    category = []
+    for candidate in eligible:
+        normalized_category = _normalize_audio_token(candidate.category)
+        if normalized_category and (
+            normalized_category == normalized_query
+            or normalized_query in normalized_category
+            or normalized_category in normalized_query
+        ):
+            category.append(candidate)
+    pool = exact or category
+    if not pool:
+        return None, "TIER_3_SILENCE_FALLBACK", "no_eligible_licensed_candidate"
+
+    scored = sorted(
+        pool,
+        key=lambda candidate: _candidate_score(
+            candidate, recent_episode_by_url, current_episode, cooldown_episodes
+        ),
+    )
+    selected = scored[0]
+    tier = "TIER_1_EXACT_SFX" if exact else "TIER_2_TYPE_FALLBACK"
+    reason = "cooldown_exhausted_least_recent" if all(
+        _candidate_score(candidate, recent_episode_by_url, current_episode, cooldown_episodes)[0]
+        for candidate in pool
+    ) else "licensed_candidate_selected"
+    return selected, tier, reason
+
+
+def _audio_log_row(
+    req: FfmpegEpisodeRequest,
+    scene: SceneManifestItem,
+    audio_type: str,
+    candidate: Optional[AudioCandidate],
+    tier: str,
+    reason: str,
+    requested_hint: Dict[str, Any],
+) -> Dict[str, Any]:
+    return {
+        "project_id": req.project_id,
+        "episode_no": req.episode_no,
+        "scene_order": scene.scene_order,
+        "audio_type": audio_type,
+        "audio_id": getattr(candidate, "id", None) if candidate else None,
+        "resolved_code": (
+            (getattr(candidate, "track_name", None) or getattr(candidate, "sfx_name", None))
+            if candidate
+            else ("DEFAULT_SILENCE_00" if audio_type == "SFX" else DEFAULT_BGM_TRACK)
+        ),
+        "resolved_url": (getattr(candidate, "file_url", None) if candidate else None),
+        "license": (getattr(candidate, "license", None) if candidate else None),
+        "attribution_required": bool(getattr(candidate, "attribution_required", False)) if candidate else False,
+        "fallback_tier": tier,
+        "selection_reason": reason,
+        "requested_hint": requested_hint,
+        "usage_count": int(getattr(candidate, "usage_count", 0) or 0) if candidate else 0,
+        "engine": "GITHUB_CPU_FFMPEG",
+    }
+
+
+def select_audio_for_scenes(
+    req: FfmpegEpisodeRequest, sorted_scenes: List[SceneManifestItem]
+) -> List[Dict[str, Any]]:
+    """Authoritative CPU-side BGM/SFX selection with license and cooldown checks."""
+    config = getattr(req, "audio_selection", None)
+    if not config:
+        return []
+
+    allowlist = config.license_allowlist or []
+    recent_bgm: Dict[str, int] = {}
+    recent_sfx: Dict[str, int] = {}
+    for row in config.recent_usage or []:
+        url = (row.resolved_url or "").strip()
+        if not url:
+            continue
+        audio_type = (row.audio_type or "").upper()
+        target = recent_bgm if audio_type == "BGM" else recent_sfx if audio_type == "SFX" else None
+        if target is None:
+            continue
+        episode_no = int(row.episode_no or 0)
+        target[url] = max(target.get(url, -10**9), episode_no)
+
+    current_episode = int(req.episode_no or 0)
+    cooldown_episodes = max(1, int(config.cooldown_episodes or DEFAULT_AUDIO_COOLDOWN_EPISODES))
+    max_sfx_per_episode = max(0, int(config.sfx_max_per_episode or DEFAULT_SFX_MAX_PER_EPISODE))
+    max_sfx_per_scene = max(0, int(config.sfx_max_per_scene or DEFAULT_SFX_MAX_PER_SCENE))
+
+    logs: List[Dict[str, Any]] = []
+    previous_bgm_url: Optional[str] = None
+    sfx_used = 0
+
+    for scene in sorted_scenes:
+        selected_bgm, bgm_tier, bgm_reason = _select_bgm_candidate(
+            scene,
+            config.bgm_candidates,
+            recent_bgm,
+            previous_bgm_url,
+            allowlist,
+            cooldown_episodes,
+            current_episode,
+        )
+        scene.bgm_track_url = selected_bgm.file_url
+        scene.bgm_tier = bgm_tier
+        previous_bgm_url = selected_bgm.file_url
+        logs.append(
+            _audio_log_row(
+                req,
+                scene,
+                "BGM",
+                selected_bgm,
+                bgm_tier,
+                bgm_reason,
+                {
+                    "category": _normalize_audio_token((scene.bgm_hint or {}).get("category") or "cinematic_anime"),
+                    "mood": _normalize_audio_token((scene.bgm_hint or {}).get("mood") or "neutral"),
+                },
+            )
+        )
+
+        selected_sfx: List[SfxTrackItem] = []
+        used_scene_urls = set()
+        for raw_hint in list(scene.sfx_hint or [])[:max_sfx_per_scene]:
+            if sfx_used >= max_sfx_per_episode:
+                break
+            selected, sfx_tier, sfx_reason = _select_sfx_candidate(
+                str(raw_hint),
+                config.sfx_candidates,
+                recent_sfx,
+                used_scene_urls,
+                allowlist,
+                cooldown_episodes,
+                current_episode,
+            )
+            logs.append(
+                _audio_log_row(
+                    req,
+                    scene,
+                    "SFX",
+                    selected,
+                    sfx_tier,
+                    sfx_reason,
+                    {"sfx": _normalize_audio_token(raw_hint)},
+                )
+            )
+            if selected is None:
+                continue
+            used_scene_urls.add((selected.file_url or "").strip())
+            selected_sfx.append(
+                SfxTrackItem(
+                    sfx_code=selected.sfx_name or "DEFAULT_SILENCE_00",
+                    audio_url=selected.file_url,
+                    fallback_tier=sfx_tier,
+                    license=selected.license,
+                    attribution_required=bool(selected.attribution_required),
+                )
+            )
+            sfx_used += 1
+        scene.sfx_tracks = selected_sfx
+
+    return logs
+
+
+def summarize_audio_selection(logs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    bgm_logs = [row for row in logs if row.get("audio_type") == "BGM"]
+    sfx_logs = [row for row in logs if row.get("audio_type") == "SFX"]
+    sfx_selected = [row for row in sfx_logs if row.get("resolved_url")]
+    bgm_tiers: Dict[str, int] = {}
+    sfx_tiers: Dict[str, int] = {}
+    for row in bgm_logs:
+        tier = str(row.get("fallback_tier") or "UNKNOWN")
+        bgm_tiers[tier] = bgm_tiers.get(tier, 0) + 1
+    for row in sfx_logs:
+        tier = str(row.get("fallback_tier") or "UNKNOWN")
+        sfx_tiers[tier] = sfx_tiers.get(tier, 0) + 1
+    return {
+        "bgm_selected": len([row for row in bgm_logs if row.get("resolved_url")]),
+        "sfx_selected": len(sfx_selected),
+        "sfx_silence": len(sfx_logs) - len(sfx_selected),
+        "bgm_licenses": sorted({str(row.get("license") or "UNKNOWN") for row in bgm_logs}),
+        "sfx_licenses": sorted({str(row.get("license") or "UNKNOWN") for row in sfx_logs if row.get("resolved_url")}),
+        "bgm_tiers": bgm_tiers,
+        "sfx_tiers": sfx_tiers,
+        "commercial_license_ok": all(
+            _is_commercial_license_allowed(row.get("license"))
+            for row in logs
+            if row.get("resolved_url")
+        ),
+    }
 
 
 def build_bgm_timeline(
@@ -722,7 +1148,7 @@ def build_bgm_timeline(
                     "ffmpeg", "-y", "-stream_loop", "-1", "-i", raw_path,
                     "-t", f"{duration:.2f}",
                     "-af", f"atrim=0:{duration:.2f},afade=t=in:st=0:d={fade:.2f},afade=t=out:st={max(0.0, duration - fade):.2f}:d={fade:.2f}",
-                    "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", seg_path,
+                    "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", seg_path,
                 ],
                 check=True,
                 timeout=120,
@@ -730,7 +1156,7 @@ def build_bgm_timeline(
         else:
             subprocess.run(
                 [
-                    "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                    "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                     "-t", f"{duration:.2f}", "-c:a", "pcm_s16le", seg_path,
                 ],
                 check=True,
@@ -745,7 +1171,7 @@ def build_bgm_timeline(
     if not segment_paths:
         subprocess.run(
             [
-                "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                 "-t", "1.0", "-c:a", "pcm_s16le", output_path,
             ],
             check=True,
@@ -782,6 +1208,7 @@ def render_single_scene_segment(
     if has_voice_file:
         voice_dur = probe_duration(raw_voice, scene_dur)
         scene_dur, voice_filter = fit_voice_to_scene(voice_dur, scene_dur)
+        voice_filter = f"{voice_filter},{VOICE_MASTER_FILTER}"
         subprocess.run(
             [
                 "ffmpeg",
@@ -791,7 +1218,7 @@ def render_single_scene_segment(
                 "-af",
                 voice_filter,
                 "-ar",
-                "44100",
+                "48000",
                 "-ac",
                 "2",
                 "-c:a",
@@ -809,7 +1236,7 @@ def render_single_scene_segment(
                 "-f",
                 "lavfi",
                 "-i",
-                "anullsrc=r=44100:cl=stereo",
+                "anullsrc=r=48000:cl=stereo",
                 "-t",
                 f"{scene_dur:.2f}",
                 "-c:a",
@@ -835,7 +1262,7 @@ def render_single_scene_segment(
         for s_idx, sfx_path in enumerate(downloaded_sfx):
             sfx_cmd += ["-i", sfx_path]
             label = f"sfx{s_idx}"
-            sfx_filters.append(f"[{s_idx}:a]volume=0.55,apad[{label}]")
+            sfx_filters.append(f"[{s_idx}:a]volume=0.55,aresample=48000,apad[{label}]")
             sfx_labels.append(f"[{label}]")
         if len(sfx_labels) == 1:
             sfx_filters.append(f"{sfx_labels[0]}atrim=0:{scene_dur:.2f},asetpts=N/SR/TB[sfx_out]")
@@ -852,7 +1279,7 @@ def render_single_scene_segment(
             "-t",
             f"{scene_dur:.2f}",
             "-ar",
-            "44100",
+            "48000",
             "-ac",
             "2",
             "-c:a",
@@ -868,7 +1295,7 @@ def render_single_scene_segment(
                 "-f",
                 "lavfi",
                 "-i",
-                "anullsrc=r=44100:cl=stereo",
+                "anullsrc=r=48000:cl=stereo",
                 "-t",
                 f"{scene_dur:.2f}",
                 "-c:a",
@@ -1062,6 +1489,8 @@ def render_episode(req: FfmpegEpisodeRequest):
                 req.scenes_manifest,
                 key=lambda x: (x.scene_order, x.shot_order if x.shot_order is not None else 0),
             )
+            audio_selection_log = select_audio_for_scenes(req, sorted_scenes)
+            audio_selection_summary = summarize_audio_selection(audio_selection_log)
             rendered_segments = []
             subtitle_events = []
             cursor_sec = 0.0
@@ -1133,11 +1562,15 @@ def render_episode(req: FfmpegEpisodeRequest):
             )
 
             bgm_gain_db = float(req.ducking_db if req.ducking_db is not None else -8.0)
+            target_loudness_lufs = float(
+                req.target_loudness_lufs if req.target_loudness_lufs is not None else -16.0
+            )
             audio_filter = (
                 f"[2:a]volume={bgm_gain_db}dB[bgm_low];"
-                "[bgm_low][1:a]sidechaincompress=threshold=0.025:ratio=4:attack=40:release=400[bgm_ducked];"
+                "[bgm_low][1:a]sidechaincompress=threshold=0.025:ratio=4:attack=40:release=400:level_sc=1[bgm_ducked];"
                 "[1:a][bgm_ducked][3:a]amix=inputs=3:duration=first:dropout_transition=0.5:normalize=0[a_mixed];"
-                f"[a_mixed]loudnorm=I={req.target_loudness_lufs}:TP=-1.5:LRA=11[audio_master]"
+                f"[a_mixed]loudnorm=I={target_loudness_lufs}:TP=-1.5:LRA=11,"
+                "alimiter=limit=0.8414:attack=5:release=50:level=false,aresample=48000[audio_master]"
             )
 
             if has_subs:
@@ -1201,6 +1634,9 @@ def render_episode(req: FfmpegEpisodeRequest):
                 "duration_delta_sec": round(duration_delta, 2) if target_duration > 0 else None,
                 "duration_status": duration_status,
                 "audio_stats": audio_stats,
+                "audio_master_lufs": target_loudness_lufs,
+                "audio_selection_log": audio_selection_log,
+                "audio_selection_summary": audio_selection_summary,
                 "file_size_bytes": file_size,
                 "telegram_file_id": tg_res["file_id"],
                 "tg_file_id": tg_res["file_id"],
