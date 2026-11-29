@@ -212,3 +212,118 @@ def test_mastering_targets_are_commercial_safe():
     assert "TP=-1.5" in SOURCE
     assert "alimiter=limit=0.8414" in SOURCE
     assert "target_loudness_lufs: float = -16.0" in SOURCE
+
+
+def _audio_candidate(kind: str, idx: int):
+    return types.SimpleNamespace(
+        id=None,
+        track_name=f"{kind}{idx}" if kind == "BGM" else None,
+        sfx_name=f"{kind}{idx}" if kind == "SFX" else None,
+        genre="cinematic_anime" if kind == "BGM" else None,
+        mood="neutral" if kind == "BGM" else None,
+        category="weather" if kind == "SFX" else None,
+        file_url=f"https://example.test/{kind.lower()}{idx}.wav",
+        license="CC0",
+        attribution_required=False,
+        usage_count=0,
+    )
+
+
+def test_cooldown_window_has_no_repeats_when_capacity_is_sufficient():
+    namespace = load_functions("select_audio_for_scenes")
+    select = namespace["select_audio_for_scenes"]
+    bgm = [_audio_candidate("BGM", i) for i in range(40)]
+    sfx = [_audio_candidate("SFX", i) for i in range(40)]
+    recent = []
+    for episode_no in range(1, 101):
+        req = types.SimpleNamespace(
+            project_id="p1",
+            episode_no=episode_no,
+            audio_selection=types.SimpleNamespace(
+                bgm_candidates=bgm,
+                sfx_candidates=sfx,
+                recent_usage=list(recent),
+                cooldown_episodes=8,
+                cooldown_scenes=2,
+                license_allowlist=[],
+                sfx_max_per_episode=12,
+                sfx_max_per_scene=3,
+            ),
+        )
+        scenes = [
+            types.SimpleNamespace(
+                scene_order=scene_order,
+                bgm_hint={"category": "cinematic_anime", "mood": "neutral"},
+                sfx_hint=["rain"],
+                bgm_track_url=None,
+                bgm_tier=None,
+                sfx_tracks=[],
+            )
+            for scene_order in range(1, 6)
+        ]
+        logs = select(req, scenes)
+        current = [
+            (row["audio_type"], row["resolved_url"])
+            for row in logs
+            if row.get("resolved_url")
+        ]
+        for audio_type, url in current:
+            for old in recent:
+                assert not (
+                    audio_type == old.audio_type
+                    and url == old.resolved_url
+                    and episode_no - old.episode_no <= 8
+                ), (episode_no, audio_type, url, old.episode_no)
+        recent.extend(
+            types.SimpleNamespace(
+                audio_type=audio_type,
+                resolved_url=url,
+                episode_no=episode_no,
+            )
+            for audio_type, url in current
+        )
+
+
+def test_cooldown_gracefully_reuses_least_recent_when_pool_is_exhausted():
+    namespace = load_functions("select_audio_for_scenes")
+    select = namespace["select_audio_for_scenes"]
+    bgm = [_audio_candidate("BGM", i) for i in range(3)]
+    sfx = [_audio_candidate("SFX", i) for i in range(3)]
+    recent = []
+    for episode_no in range(1, 4):
+        req = types.SimpleNamespace(
+            project_id="p1",
+            episode_no=episode_no,
+            audio_selection=types.SimpleNamespace(
+                bgm_candidates=bgm,
+                sfx_candidates=sfx,
+                recent_usage=list(recent),
+                cooldown_episodes=8,
+                cooldown_scenes=2,
+                license_allowlist=[],
+                sfx_max_per_episode=12,
+                sfx_max_per_scene=3,
+            ),
+        )
+        scenes = [
+            types.SimpleNamespace(
+                scene_order=scene_order,
+                bgm_hint={"category": "cinematic_anime", "mood": "neutral"},
+                sfx_hint=["rain"],
+                bgm_track_url=None,
+                bgm_tier=None,
+                sfx_tracks=[],
+            )
+            for scene_order in range(1, 6)
+        ]
+        logs = select(req, scenes)
+        assert all(scene.bgm_track_url for scene in scenes)
+        recent.extend(
+            types.SimpleNamespace(
+                audio_type=row["audio_type"],
+                resolved_url=row["resolved_url"],
+                episode_no=episode_no,
+            )
+            for row in logs
+            if row.get("resolved_url")
+        )
