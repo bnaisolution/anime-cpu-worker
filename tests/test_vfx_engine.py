@@ -107,6 +107,62 @@ def test_emotion_mapping_and_transitions():
     assert flash["effect"] == "flash"
 
 
+def test_stage5_transition_enum_maps_to_ffmpeg_types():
+    expected = {
+        'CUT': None,
+        'FADE': 'fade',
+        'DISSOLVE': 'dissolve',
+        'WIPE_LEFT': 'wipeleft',
+        'WIPE_RIGHT': 'wiperight',
+        'SLIDE_UP': 'slideup',
+        'SLIDE_DOWN': 'slidedown',
+        'FLASH': 'fade',
+        'WHIP_PAN': 'slideleft',
+    }
+    for value, ffmpeg_type in expected.items():
+        spec = vfx.transition_spec(Scene(transition_out=value), 'out')
+        if ffmpeg_type is None:
+            assert spec is None, value
+        else:
+            assert spec['type'] == ffmpeg_type, value
+
+
+def test_explicit_vfx_contract_overrides_medium_fallback(monkeypatch):
+    monkeypatch.setenv('VFX_ENABLED', 'true')
+    monkeypatch.setenv('VFX_PRESET_MODE', 'safe')
+    scene = Scene(
+        emotion='neutral',
+        visual_medium='MANHWA',
+        duration_sec=6.0,
+        transition_out='WIPE_LEFT',
+        camera_json={
+            'start_zoom': 1.02,
+            'end_zoom': 1.30,
+            'pan_x': 0.0,
+            'pan_y': 0.0,
+            'shake': False,
+            'focus': True,
+            'speed': 1.0,
+        },
+    )
+    plan = vfx.build_video_plan([
+        {'path': 'a.mp4', 'duration_sec': 6.0, 'scene': scene},
+        {'path': 'b.mp4', 'duration_sec': 6.0, 'scene': scene},
+    ])
+    assert 'xfade=transition=wipeleft' in plan['filter_complex']
+    filters = vfx.build_scene_filter(scene, total_frames=144)
+    assert "zoompan=z='1.020+(0.280)*(on/144)'" in filters
+    assert 'crop=iw:ih' not in filters
+
+
+def test_absent_explicit_fields_fall_back_to_medium_rules(monkeypatch):
+    monkeypatch.setenv('VFX_ENABLED', 'true')
+    monkeypatch.setenv('VFX_PRESET_MODE', 'safe')
+    scene = Scene(emotion='neutral', visual_medium='ANIME', duration_sec=5.0)
+    assert vfx.transition_spec(scene, 'out')['type'] == 'dissolve'
+    assert 'zoompan=z=' in vfx.build_scene_filter(scene, total_frames=120)
+
+
 def test_xfade_plan_preserves_timeline_with_tpad(monkeypatch):
     monkeypatch.setenv("VFX_ENABLED", "true")
     monkeypatch.setenv("VFX_PRESET_MODE", "safe")
