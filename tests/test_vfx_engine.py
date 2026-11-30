@@ -64,6 +64,7 @@ def test_flag_on_builds_emotion_medium_and_motion_filters(monkeypatch):
     filters = vfx.build_scene_filter(scene, total_frames=144)
     assert "eq=contrast=" in filters
     assert "zoompan=z=" in filters
+    assert "d=1:s=1280x720:fps=24" in filters
     assert "crop=iw:ih" in filters
     assert "brightness=0.18" not in filters
 

@@ -774,16 +774,24 @@ def measure_audio_stats(path: str) -> Dict[str, Any]:
                 text=True,
                 timeout=180,
             )
-            integrated_match = re.search(
-                r"I:\s*(-?[\d.]+)\s*LUFS", loudness_proc.stderr
+            summary = (
+                loudness_proc.stderr.split("Summary:")[-1]
+                if "Summary:" in loudness_proc.stderr
+                else loudness_proc.stderr
             )
-            peak_match = re.search(
-                r"Peak:\s*(-?[\d.]+)\s*dBFS", loudness_proc.stderr
+            integrated_match = re.search(r"I:\s*(-?[\d.]+)\s*LUFS", summary)
+            peak_match = re.search(r"Peak:\s*(-?[\d.]+)\s*dBFS", summary)
+            true_peak_match = re.search(
+                r"TPK:\s*(-?[\d.]+)(?:\s+-?[\d.]+)?\s*dBFS", summary
             )
             if integrated_match:
                 stats["integrated_lufs"] = float(integrated_match.group(1))
             if peak_match:
-                stats["true_peak_db"] = float(peak_match.group(1))
+                stats["sample_peak_db"] = float(peak_match.group(1))
+            if true_peak_match or peak_match:
+                stats["true_peak_db"] = float(
+                    (true_peak_match or peak_match).group(1)
+                )
         except Exception as exc:
             print(f"[WARN] ebur128 measurement failed: {exc}")
     except Exception as exc:  # measurement must never fail the render

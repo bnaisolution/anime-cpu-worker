@@ -1,0 +1,873 @@
+{
+  "stage": "Stage 4 CPU VFX verification",
+  "ffmpeg": "ffmpeg version 7.0.2-static https://johnvansickle.com/ffmpeg/  Copyright (c) 2000-2024 the FFmpeg developers",
+  "preset_mode": "safe",
+  "samples": {
+    "ANIME": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 195815
+      }
+    },
+    "MANHWA": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 168812
+      }
+    },
+    "3D": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 169639
+      }
+    },
+    "2D_ANIMATION": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 156592
+      }
+    },
+    "REAL_HUMAN": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 191394
+      }
+    },
+    "LIVE_ACTION": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 192715
+      }
+    },
+    "CINEMATIC": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 189056
+      }
+    },
+    "HYBRID": {
+      "off": {
+        "vfx_mode": "concat",
+        "vfx_enabled": false,
+        "preset_mode": "safe",
+        "transition_count": 0,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.333,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 61372
+      },
+      "on": {
+        "vfx_mode": "xfade",
+        "vfx_enabled": true,
+        "preset_mode": "safe",
+        "transition_count": 1,
+        "planned_duration_sec": 2.3,
+        "probed_duration_sec": 2.3,
+        "width": 1280,
+        "height": 720,
+        "fps": "24/1",
+        "integrated_lufs": -16.0,
+        "true_peak_db": -13.8,
+        "clipping_detected": false,
+        "file_size_bytes": 176598
+      }
+    }
+  },
+  "checks": [
+    {
+      "medium": "ANIME",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "ANIME",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "MANHWA",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "3D",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "2D_ANIMATION",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "REAL_HUMAN",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "LIVE_ACTION",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "CINEMATIC",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "off_mode_concat",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "on_mode_xfade",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "duration_delta_le_0_05 (0.033s)",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "loudness_delta_le_0_1 (0.000 LUFS)",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "off_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "off_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "off_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "off_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "off_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "on_resolution_1280x720",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "on_fps_24",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "on_lufs_target",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "on_true_peak_limit",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "on_no_clipping",
+      "pass": true
+    },
+    {
+      "medium": "HYBRID",
+      "check": "transition_cap",
+      "pass": true
+    },
+    {
+      "medium": "ALL",
+      "check": "no_gpu_calls_in_cpu_render_path",
+      "pass": true
+    }
+  ],
+  "passed": 121,
+  "failed": 0,
+  "gate": "PASS"
+}

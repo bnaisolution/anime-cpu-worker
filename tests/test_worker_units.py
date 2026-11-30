@@ -403,19 +403,37 @@ def test_bgm_is_built_as_per_scene_segments():
     assert "first_bgm_url" not in SOURCE
 
 
-def test_measure_audio_stats_parses_ffmpeg_volumedetect():
+def test_measure_audio_stats_parses_ffmpeg_volumedetect_and_summary():
     namespace = load_functions("measure_audio_stats")
     namespace["re"] = re
+    outputs = [
+        "[Parsed_volumedetect_0 @ 0x1] mean_volume: -18.4 dB\n[Parsed_volumedetect_0 @ 0x1] max_volume: -0.05 dB\n",
+        "[Parsed_ebur128_0 @ 0x2] t: 0.1 I: -70.0 LUFS TPK: -12.0 -12.0 dBFS\n"
+        "Summary:\n"
+        "    I:         -16.0 LUFS\n"
+        "    Peak:      -1.8 dBFS\n"
+        "    TPK:       -1.7 -1.7 dBFS\n",
+    ]
+    calls = {"index": 0}
 
     class Result:
-        stderr = "[Parsed_volumedetect_0 @ 0x1] mean_volume: -18.4 dB\n[Parsed_volumedetect_0 @ 0x1] max_volume: -0.05 dB\n"
+        def __init__(self, stderr):
+            self.stderr = stderr
 
-    namespace["subprocess"] = types.SimpleNamespace(run=lambda *args, **kwargs: Result())
+    def fake_run(*args, **kwargs):
+        stderr = outputs[min(calls["index"], len(outputs) - 1)]
+        calls["index"] += 1
+        return Result(stderr)
+
+    namespace["subprocess"] = types.SimpleNamespace(run=fake_run)
     stats = namespace["measure_audio_stats"]("master.wav")
     assert stats["mean_volume_db"] == -18.4
     assert stats["max_volume_db"] == -0.05
     assert stats["clipping_detected"] is True
     assert stats["measured"] is True
+    assert stats["integrated_lufs"] == -16.0
+    assert stats["sample_peak_db"] == -1.8
+    assert stats["true_peak_db"] == -1.7
 
 
 def test_measure_audio_stats_fails_safe():

@@ -340,7 +340,7 @@ def build_zoom_filter(
     z_expression = f"{start:.3f}+({end - start:.3f})*(on/{frames})"
     return (
         f"zoompan=z='{z_expression}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={frames}:s=1280x720:fps=24"
+        f"d=1:s=1280x720:fps=24"
     )
 
 
