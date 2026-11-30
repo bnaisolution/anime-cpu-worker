@@ -163,6 +163,24 @@ def test_absent_explicit_fields_fall_back_to_medium_rules(monkeypatch):
     assert 'zoompan=z=' in vfx.build_scene_filter(scene, total_frames=120)
 
 
+def test_null_explicit_fields_match_legacy_subphase1_plan(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv('VFX_ENABLED', 'true')
+    monkeypatch.setenv('VFX_PRESET_MODE', 'safe')
+    legacy = SimpleNamespace(scene_order=1, duration_sec=5.0, routing_type='STATIC', camera_motion_type='KEN_BURNS', emotion='neutral', visual_medium='ANIME')
+    explicit_null = Scene(emotion='neutral', visual_medium='ANIME', duration_sec=5.0, transition_in=None, transition_out=None, camera_json=None)
+    legacy_plan = vfx.build_video_plan([
+        {'path': 'a.mp4', 'duration_sec': 5.0, 'scene': legacy},
+        {'path': 'b.mp4', 'duration_sec': 5.0, 'scene': legacy},
+    ])
+    explicit_null_plan = vfx.build_video_plan([
+        {'path': 'a.mp4', 'duration_sec': 5.0, 'scene': explicit_null},
+        {'path': 'b.mp4', 'duration_sec': 5.0, 'scene': explicit_null},
+    ])
+    assert explicit_null_plan == legacy_plan
+
+
 def test_xfade_plan_preserves_timeline_with_tpad(monkeypatch):
     monkeypatch.setenv("VFX_ENABLED", "true")
     monkeypatch.setenv("VFX_PRESET_MODE", "safe")
