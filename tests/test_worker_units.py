@@ -63,6 +63,22 @@ def load_functions(*names):
         "Dict": Dict,
         "Any": Any,
         "Optional": Optional,
+        "vfx_engine": types.SimpleNamespace(
+            summary=lambda: {
+                "enabled": False,
+                "preset_mode": "safe",
+                "max_transitions": 4,
+                "transition_sec": 0.4,
+            },
+            build_scene_filter=lambda *args, **kwargs: "",
+            build_video_plan=lambda *args, **kwargs: {
+                "enabled": False,
+                "mode": "concat",
+                "preset_mode": "safe",
+                "transition_count": 0,
+                "transitions": [],
+            },
+        ),
     }
     exec(compile(module, str(MAIN), "exec"), namespace)
     return namespace

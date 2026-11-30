@@ -20,6 +20,7 @@ from pydantic import BaseModel
 import uvicorn
 
 from worker_auth import install_worker_auth
+import vfx_engine
 
 app = FastAPI(title="AI Cinematic Anime Engine - GitHub CPU Worker (Svara TTS & FFmpeg)")
 install_worker_auth(app)
@@ -214,6 +215,8 @@ class SceneManifestItem(BaseModel):
     duration_sec: float = 5.0
     routing_type: str = "STATIC"
     camera_motion_type: str = "KEN_BURNS"
+    emotion: Optional[str] = None
+    visual_medium: Optional[str] = None
     camera_json: Optional[Dict[str, Any]] = None
     continuity_json: Optional[Dict[str, Any]] = None
     scene_state_json: Optional[Dict[str, Any]] = None
@@ -1221,6 +1224,23 @@ def build_bgm_timeline(
     )
 
 
+def _with_vfx_scene_filter(scene: Any, base_vf: str, total_frames: int) -> str:
+    try:
+        extra = vfx_engine.build_scene_filter(
+            scene,
+            total_frames=total_frames,
+            base_filter=base_vf,
+        )
+    except Exception:
+        extra = ""
+    if not extra:
+        return base_vf
+    suffix = ",format=yuv420p"
+    if base_vf.endswith(suffix):
+        return base_vf[: -len(suffix)] + "," + extra + suffix
+    return f"{base_vf},{extra}" if base_vf else extra
+
+
 def render_single_scene_segment(
     sc: SceneManifestItem,
     tmpdir: str,
@@ -1416,7 +1436,11 @@ def render_single_scene_segment(
                     "-t",
                     f"{scene_dur:.2f}",
                     "-vf",
-                    "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
+                    _with_vfx_scene_filter(
+                        sc,
+                        "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p",
+                        total_frames,
+                    ),
                     "-an",
                     "-c:v",
                     "libx264",
@@ -1444,6 +1468,8 @@ def render_single_scene_segment(
                 )
             else:
                 vf = "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24,format=yuv420p"
+
+            vf = _with_vfx_scene_filter(sc, vf, total_frames)
 
             subprocess.run(
                 [
@@ -1477,7 +1503,7 @@ def render_single_scene_segment(
                 "-i",
                 f"color=c=#101420:s=1280x720:r=24:d={scene_dur:.2f}",
                 "-vf",
-                "format=yuv420p",
+                _with_vfx_scene_filter(sc, "format=yuv420p", total_frames),
                 "-c:v",
                 "libx264",
                 "-preset",
@@ -1569,11 +1595,51 @@ def render_episode(req: FfmpegEpisodeRequest):
             concat_voice = os.path.join(tmpdir, "concat_voice.wav")
             concat_sfx = os.path.join(tmpdir, "concat_sfx.wav")
 
-            subprocess.run(
-                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vid_list_txt, "-c", "copy", concat_vid],
-                check=True,
-                timeout=120,
+            vfx_plan = vfx_engine.build_video_plan(
+                [
+                    {
+                        "path": seg["video_path"],
+                        "duration_sec": seg["duration_sec"],
+                        "scene": sc,
+                    }
+                    for seg, sc in zip(rendered_segments, sorted_scenes)
+                ]
             )
+            if vfx_plan["mode"] == "xfade":
+                vfx_vid = os.path.join(tmpdir, "vfx_video.mp4")
+                vfx_inputs: List[str] = []
+                for seg in rendered_segments:
+                    vfx_inputs.extend(["-i", seg["video_path"]])
+                subprocess.run(
+                    ["ffmpeg", "-y"]
+                    + vfx_inputs
+                    + [
+                        "-filter_complex",
+                        vfx_plan["filter_complex"],
+                        "-map",
+                        vfx_plan["output_label"],
+                        "-an",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "fast",
+                        "-crf",
+                        "20",
+                        "-pix_fmt",
+                        "yuv420p",
+                        vfx_vid,
+                    ],
+                    check=True,
+                    timeout=600,
+                )
+                video_for_final = vfx_vid
+            else:
+                subprocess.run(
+                    ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", vid_list_txt, "-c", "copy", concat_vid],
+                    check=True,
+                    timeout=120,
+                )
+                video_for_final = concat_vid
             subprocess.run(
                 ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", voice_list_txt, "-c", "copy", concat_voice],
                 check=True,
@@ -1622,7 +1688,7 @@ def render_episode(req: FfmpegEpisodeRequest):
                     "ffmpeg",
                     "-y",
                     "-i",
-                    concat_vid,
+                    video_for_final,
                     "-i",
                     concat_voice,
                     "-i",
@@ -1673,6 +1739,13 @@ def render_episode(req: FfmpegEpisodeRequest):
                 "audio_master_lufs": target_loudness_lufs,
                 "audio_selection_log": audio_selection_log,
                 "audio_selection_summary": audio_selection_summary,
+                "vfx": {
+                    "enabled": bool(vfx_plan.get("enabled")),
+                    "mode": vfx_plan.get("mode"),
+                    "preset_mode": vfx_plan.get("preset_mode"),
+                    "transition_count": vfx_plan.get("transition_count", 0),
+                    "transitions": vfx_plan.get("transitions", []),
+                },
                 "file_size_bytes": file_size,
                 "telegram_file_id": tg_res["file_id"],
                 "tg_file_id": tg_res["file_id"],
@@ -1714,6 +1787,7 @@ def health():
         "worker": "github-cpu-worker",
         "tts_engine": "Svara-TTS v1 (Apache-2.0) + MMS Hindi VITS (CC-BY-NC-4.0 dev/test)",
         "license_mode": "DEV_TEST" if SVARA_ENGINE_MODE.upper() != "FULL_LLM" else "COMMERCIAL_REVIEW_REQUIRED",
+        "vfx": vfx_engine.summary(),
     }
 
 
