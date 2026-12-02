@@ -51,6 +51,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_STORAGE_CHAT_ID: ${{ secrets.TELEGRAM_STORAGE_CHAT_ID }}
           SVARA_ENGINE_MODE: FAST_CPU_VITS
+          VFX_ENABLED: "true"
           WORKER_ID: gh-${{ github.run_id }}
           WORKER_IDLE_EXIT_SECONDS: "1800"
           WORKER_MAX_LIFETIME_SECONDS: "21000"

@@ -687,11 +687,21 @@ def run_tts_pipeline(req: TtsSynthesisRequest) -> Dict[str, Any]:
 # ==============================================================================
 @app.post("/v1/tts/svara")
 def synthesize_svara_endpoint(req: TtsSynthesisRequest):
+    if SVARA_ENGINE_MODE.upper() != "FULL_LLM":
+        raise HTTPException(
+            status_code=422,
+            detail="TTS_LICENSE_UNSUPPORTED: CPU MMS fallback is disabled; GPU Svara (FULL_LLM) is required.",
+        )
     return run_tts_pipeline(req)
 
 
 @app.post("/v1/tts/supertonic")
 def synthesize_supertonic_endpoint(req: TtsSynthesisRequest):
+    if SVARA_ENGINE_MODE.upper() != "FULL_LLM":
+        raise HTTPException(
+            status_code=422,
+            detail="TTS_LICENSE_UNSUPPORTED: CPU Supertonic fallback is disabled; GPU Svara (FULL_LLM) is required.",
+        )
     return run_tts_pipeline(req)
 
 
@@ -977,7 +987,19 @@ def _select_sfx_candidate(
             or normalized_category in normalized_query
         ):
             category.append(candidate)
-    pool = exact or category
+    query_tokens = [
+        token
+        for token in re.split(r"[^a-z0-9]+", query.lower())
+        if len(token) >= 3
+    ]
+    token_match = []
+    if query_tokens:
+        for candidate in eligible:
+            name = _normalize_audio_token(candidate.sfx_name)
+            cat = _normalize_audio_token(candidate.category)
+            if any(token in name or token in cat or name in token or cat in token for token in query_tokens):
+                token_match.append(candidate)
+    pool = exact or category or token_match
     if not pool:
         return None, "TIER_3_SILENCE_FALLBACK", "no_eligible_licensed_candidate"
 
@@ -988,7 +1010,7 @@ def _select_sfx_candidate(
         ),
     )
     selected = scored[0]
-    tier = "TIER_1_EXACT_SFX" if exact else "TIER_2_TYPE_FALLBACK"
+    tier = "TIER_1_EXACT_SFX" if exact else ("TIER_2_TYPE_FALLBACK" if category else "TIER_2_TOKEN_FALLBACK")
     reason = "cooldown_exhausted_least_recent" if all(
         _candidate_score(candidate, recent_episode_by_url, current_episode, cooldown_episodes)[0]
         for candidate in pool
