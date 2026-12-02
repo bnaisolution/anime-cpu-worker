@@ -244,9 +244,7 @@ def resolve_duration_sec(scene: Any) -> float:
 
 
 def has_vfx_metadata(scene: Any) -> bool:
-    if _has_scene_value(scene, "emotion", "visual_medium", "medium", "visual_medium_hint", "transition_in", "transition_out"):
-        return True
-    if _has_json_value(scene, "emotion", "visual_medium", "medium", "transition_in", "transition_out"):
+    if _has_json_value(scene, "transition_in", "transition_out"):
         return True
     if resolve_camera_motion_type(scene) not in {"KEN_BURNS", "STATIC", "NONE", "ZOOM"}:
         return True
@@ -257,6 +255,8 @@ def has_vfx_metadata(scene: Any) -> bool:
         for key in ("start_zoom", "end_zoom", "pan_x", "pan_y", "shake", "focus", "speed"):
             if camera_json.get(key) not in (None, "", False, 0, 0.0):
                 return True
+    if _has_scene_value(scene, "emotion", "visual_medium", "medium", "visual_medium_hint"):
+        return True
     return False
 
 
@@ -274,12 +274,12 @@ def _default_transition(scene: Any) -> str:
     return MEDIUM_TRANSITIONS.get(resolve_visual_medium(scene), "dissolve")
 
 
-def transition_spec(scene: Any, direction: str, seconds: Optional[float] = None) -> Optional[Dict[str, Any]]:
+def transition_spec(scene: Any, direction: str, seconds: Optional[float] = None) -> Dict[str, Any]:
     key = f"transition_{direction}"
     explicit = _scene_value(scene, key) or _json_value(scene, key)
     canonical = map_transition(explicit) if explicit is not None else _default_transition(scene)
     if canonical == "cut":
-        return None
+        canonical = "dissolve"
     effect = "flash" if _token(explicit) == "FLASH" or canonical == "fade" and resolve_emotion(scene) == "anger" else None
     duration = transition_seconds() if seconds is None else max(0.1, min(1.5, float(seconds)))
     return {"type": canonical, "duration": round(duration, 3), "effect": effect}

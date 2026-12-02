@@ -101,7 +101,7 @@ def test_emotion_mapping_and_transitions():
     assert vfx.normalize_emotion("afraid") == "fear"
     wipe = vfx.transition_spec(Scene(transition_out="WIPE_LEFT"), "out")
     assert wipe["type"] == "wipeleft"
-    assert vfx.transition_spec(Scene(transition_out="CUT"), "out") is None
+    assert vfx.transition_spec(Scene(transition_out="CUT"), "out")["type"] == "dissolve"
     flash = vfx.transition_spec(Scene(transition_out="FLASH"), "out")
     assert flash["type"] == "fade"
     assert flash["effect"] == "flash"
@@ -109,7 +109,7 @@ def test_emotion_mapping_and_transitions():
 
 def test_stage5_transition_enum_maps_to_ffmpeg_types():
     expected = {
-        'CUT': None,
+        'CUT': 'dissolve',
         'FADE': 'fade',
         'DISSOLVE': 'dissolve',
         'WIPE_LEFT': 'wipeleft',

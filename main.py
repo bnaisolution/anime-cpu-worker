@@ -964,6 +964,12 @@ def _select_sfx_candidate(
 ) -> Tuple[Optional[AudioCandidate], str, str]:
     normalized_query = _normalize_audio_token(query)
     if not normalized_query:
+        default_sfx = next(
+            (c for c in candidates if c.sfx_name == "DEFAULT_SILENCE_00"),
+            None
+        )
+        if default_sfx:
+            return default_sfx, "TIER_3_SILENCE_FALLBACK", "using_default_silence"
         return None, "TIER_3_SILENCE_FALLBACK", "empty_sfx_hint"
 
     eligible = [
