@@ -101,7 +101,9 @@ def test_emotion_mapping_and_transitions():
     assert vfx.normalize_emotion("afraid") == "fear"
     wipe = vfx.transition_spec(Scene(transition_out="WIPE_LEFT"), "out")
     assert wipe["type"] == "wipeleft"
-    assert vfx.transition_spec(Scene(transition_out="CUT"), "out")["type"] == "dissolve"
+    cut = vfx.transition_spec(Scene(transition_out="CUT"), "out")
+    assert cut["type"] == "cut"
+    assert cut["explicit"] is True
     flash = vfx.transition_spec(Scene(transition_out="FLASH"), "out")
     assert flash["type"] == "fade"
     assert flash["effect"] == "flash"
@@ -109,7 +111,7 @@ def test_emotion_mapping_and_transitions():
 
 def test_stage5_transition_enum_maps_to_ffmpeg_types():
     expected = {
-        'CUT': 'dissolve',
+        'CUT': 'cut',
         'FADE': 'fade',
         'DISSOLVE': 'dissolve',
         'WIPE_LEFT': 'wipeleft',
@@ -225,6 +227,47 @@ def test_xfade_plan_preserves_timeline_with_tpad(monkeypatch):
     assert "tpad=stop_mode=clone:stop_duration=0.400[v0]" in plan["filter_complex"]
     assert "xfade=transition=fade:duration=0.400:offset=4.600[x0]" in plan["filter_complex"]
     assert plan["transitions"][0]["effect"] == "flash"
+
+
+def test_explicit_cut_stays_hard_cut(monkeypatch):
+    monkeypatch.setenv("VFX_ENABLED", "true")
+    monkeypatch.setenv("VFX_PRESET_MODE", "safe")
+    scene = Scene(emotion="anger", visual_medium="ANIME", transition_out="CUT")
+    plan = vfx.build_video_plan([
+        {"path": "a.mp4", "duration_sec": 5.0, "scene": scene},
+        {"path": "b.mp4", "duration_sec": 5.0, "scene": scene},
+    ])
+    assert plan["mode"] == "concat"
+    assert plan["transition_count"] == 0
+    assert plan["filter_complex"] is None
+
+
+def test_explicit_late_fade_survives_transition_cap(monkeypatch):
+    monkeypatch.setenv("VFX_ENABLED", "true")
+    monkeypatch.setenv("VFX_PRESET_MODE", "safe")
+    monkeypatch.setenv("VFX_MAX_TRANSITIONS", "2")
+    scenes = [Scene(emotion="neutral", visual_medium="ANIME") for _ in range(6)]
+    scenes[4] = Scene(emotion="neutral", visual_medium="ANIME", transition_out="FADE")
+    plan = vfx.build_video_plan([
+        {"path": f"{i}.mp4", "duration_sec": 5.0, "scene": scene}
+        for i, scene in enumerate(scenes)
+    ])
+    assert plan["mode"] == "xfade"
+    assert plan["transition_count"] == 2
+    assert any(t["from"] == 4 and t["to"] == 5 and t["type"] == "fade" for t in plan["transitions"])
+
+
+def test_vfx_max_transitions_env_overrides_default(monkeypatch):
+    monkeypatch.setenv("VFX_ENABLED", "true")
+    monkeypatch.setenv("VFX_PRESET_MODE", "full")
+    monkeypatch.setenv("VFX_MAX_TRANSITIONS", "1")
+    scenes = [Scene(emotion="neutral", visual_medium="ANIME") for _ in range(4)]
+    plan = vfx.build_video_plan([
+        {"path": f"{i}.mp4", "duration_sec": 5.0, "scene": scene}
+        for i, scene in enumerate(scenes)
+    ])
+    assert plan["transition_count"] == 1
+    assert plan["max_transitions"] == 1
 
 
 def test_transition_cap_falls_back_to_cut(monkeypatch):

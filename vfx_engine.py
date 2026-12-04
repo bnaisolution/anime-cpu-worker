@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 DISABLED_VALUES = {"0", "false", "no", "off"}
 PRESET_MODES = {"off", "safe", "full"}
-DEFAULT_MAX_TRANSITIONS = 4
+DEFAULT_MAX_TRANSITIONS = {"safe": 6, "full": 8}
 DEFAULT_TRANSITION_SEC = 0.4
 DEFAULT_SCENE_DURATION = 5.0
 DEFAULT_MEDIUM = "ANIME"
@@ -133,7 +133,8 @@ def preset_mode() -> str:
 
 
 def max_transitions() -> int:
-    return _env_int("VFX_MAX_TRANSITIONS", DEFAULT_MAX_TRANSITIONS, 0, 16)
+    default = DEFAULT_MAX_TRANSITIONS.get(preset_mode(), DEFAULT_MAX_TRANSITIONS["safe"])
+    return _env_int("VFX_MAX_TRANSITIONS", default, 0, 16)
 
 
 def transition_seconds() -> float:
@@ -277,12 +278,16 @@ def _default_transition(scene: Any) -> str:
 def transition_spec(scene: Any, direction: str, seconds: Optional[float] = None) -> Dict[str, Any]:
     key = f"transition_{direction}"
     explicit = _scene_value(scene, key) or _json_value(scene, key)
-    canonical = map_transition(explicit) if explicit is not None else _default_transition(scene)
-    if canonical == "cut":
-        canonical = "dissolve"
+    has_explicit = explicit is not None
+    canonical = map_transition(explicit) if has_explicit else _default_transition(scene)
     effect = "flash" if _token(explicit) == "FLASH" or canonical == "fade" and resolve_emotion(scene) == "anger" else None
     duration = transition_seconds() if seconds is None else max(0.1, min(1.5, float(seconds)))
-    return {"type": canonical, "duration": round(duration, 3), "effect": effect}
+    return {
+        "type": canonical,
+        "duration": round(duration, 3),
+        "effect": effect,
+        "explicit": has_explicit,
+    }
 
 
 def build_color_grade(medium: Any, emotion: Any, mode: Optional[str] = None) -> str:
@@ -514,17 +519,22 @@ def build_video_plan(
             specs.append(None)
             continue
         spec = transition_spec(current_scene, "out", seconds)
+        if spec is not None and spec.get("type") == "cut":
+            specs.append(None)
+            continue
         if spec is None:
             spec = transition_spec(next_scene, "in", seconds)
+            if spec is not None and spec.get("type") == "cut":
+                spec = None
         specs.append(spec)
 
-    kept = 0
+    candidates = [(index, spec) for index, spec in enumerate(specs) if spec is not None]
+    candidates.sort(key=lambda item: (0 if item[1].get("explicit") else 1, item[0]))
+    keep_indices = {index for index, _ in candidates[:cap]}
     for index, spec in enumerate(specs):
-        if spec is not None and kept < cap:
-            kept += 1
-        else:
+        if spec is None or index not in keep_indices:
             specs[index] = None
-    if kept == 0:
+    if not keep_indices:
         return _concat_plan(active)
 
     durations = [_segment_duration(segment) for segment in segments]
