@@ -309,6 +309,62 @@ def build_color_grade(medium: Any, emotion: Any, mode: Optional[str] = None) -> 
     return ",".join(filters)
 
 
+def _camera_json_choreography(camera_json: Any) -> bool:
+    if not isinstance(camera_json, dict):
+        return False
+    try:
+        start = float(camera_json.get("start_zoom", 1.0) or 1.0)
+        end = float(camera_json.get("end_zoom", 1.0) or 1.0)
+        pan_x = float(camera_json.get("pan_x", 0) or 0)
+        pan_y = float(camera_json.get("pan_y", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    return abs(end - start) >= 0.01 or abs(pan_x) >= 0.01 or abs(pan_y) >= 0.01
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def build_camera_json_zoompan(
+    scene: Any,
+    total_frames: Optional[int] = None,
+    frame_mode: str = "source",
+) -> str:
+    """Translate camera_json pan/zoom/tilt into a zoompan filter."""
+    camera_json = _scene_value(scene, "camera_json") or _json_value(scene, "camera_json")
+    if not _camera_json_choreography(camera_json):
+        return ""
+    try:
+        start = _clamp(float(camera_json.get("start_zoom", 1.0) or 1.0), 1.0, 1.60)
+        end = _clamp(float(camera_json.get("end_zoom", 1.12) or 1.12), 1.0, 1.60)
+        pan_x = _clamp(float(camera_json.get("pan_x", 0) or 0), -1.0, 1.0)
+        pan_y = _clamp(float(camera_json.get("pan_y", 0) or 0), -1.0, 1.0)
+        speed = _clamp(float(camera_json.get("speed", 1) or 1), 0.25, 4.0)
+    except (TypeError, ValueError):
+        return ""
+    frames = max(24, int(total_frames or round(resolve_duration_sec(scene) * 24)))
+    progress = f"(on/{frames})" if abs(speed - 1.0) < 0.001 else f"min(1,({speed:.3f})*on/{frames})"
+    z_expression = f"{start:.3f}+({end - start:.3f})*{progress}"
+    if abs(pan_x) < 0.001:
+        x_expression = "iw/2-(iw/zoom/2)"
+    else:
+        x_expression = (
+            f"(iw-iw/zoom)*min(max(0.5+({pan_x:.3f})*{progress},0),1)"
+        )
+    if abs(pan_y) < 0.001:
+        y_expression = "ih/2-(ih/zoom/2)"
+    else:
+        y_expression = (
+            f"(ih-ih/zoom)*min(max(0.5+({pan_y:.3f})*{progress},0),1)"
+        )
+    depth = frames if frame_mode == "source" else 1
+    return (
+        f"zoompan=z='{z_expression}':x='{x_expression}':y='{y_expression}':"
+        f"d={depth}:s=1280x720:fps=24"
+    )
+
+
 def build_zoom_filter(
     scene: Any,
     total_frames: Optional[int] = None,
@@ -316,7 +372,15 @@ def build_zoom_filter(
     mode: Optional[str] = None,
 ) -> str:
     current_mode = preset_mode() if mode is None else mode
-    if current_mode == "off" or "zoompan" in str(base_filter or ""):
+    if current_mode == "off":
+        return ""
+    base_has_zoom = "zoompan" in str(base_filter or "")
+    camera_filter = build_camera_json_zoompan(
+        scene, total_frames=total_frames, frame_mode="output"
+    )
+    if camera_filter:
+        return "" if base_has_zoom else camera_filter
+    if base_has_zoom:
         return ""
     camera_json = _scene_value(scene, "camera_json") or _json_value(scene, "camera_json")
     camera = resolve_camera_motion_type(scene)

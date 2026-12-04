@@ -8,7 +8,7 @@ import socket
 import subprocess
 import tempfile
 import types
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 import pytest
@@ -63,6 +63,8 @@ def load_functions(*names):
         "Dict": Dict,
         "Any": Any,
         "Optional": Optional,
+        "Tuple": Tuple,
+        "MAX_SCENE_EXTENSION_SEC": 60.0,
         "vfx_engine": types.SimpleNamespace(
             summary=lambda: {
                 "enabled": False,
@@ -390,11 +392,35 @@ def test_render_episode_reports_duration_gate_without_forcing_scene_length():
     assert "max(5.0, target_duration * 0.02)" in source
 
 
-def test_voice_fit_uses_atempo_instead_of_stretching_scene_to_voice():
-    source = function_source("fit_voice_to_scene")
-    assert "atempo" in source
-    assert "1.25" in source
-    assert "max(scene_dur" not in source
+def test_voice_fit_extends_scene_to_voice_then_compresses_beyond_cap():
+    namespace = load_functions("fit_voice_to_scene")
+    fitted, voice_filter = namespace["fit_voice_to_scene"](9.0, 5.0)
+    assert fitted == pytest.approx(9.15, abs=0.01)
+    assert "atempo" not in voice_filter
+    assert "apad=whole_dur=9.15" in voice_filter
+
+    unchanged, unchanged_filter = namespace["fit_voice_to_scene"](9.0, 21.0)
+    assert unchanged == pytest.approx(21.0)
+    assert "atempo" not in unchanged_filter
+
+    capped, capped_filter = namespace["fit_voice_to_scene"](90.0, 5.0)
+    assert capped <= 60.0
+    assert "atempo" in capped_filter
+    assert "atrim=0:" in capped_filter
+
+
+def test_shot_level_schema_and_render_contract():
+    scene = schema_fields("SceneManifestItem")
+    assert scene["shot_manifest"] is True
+    ffmpeg = schema_fields("FfmpegEpisodeRequest")
+    assert ffmpeg["shot_level_assembly"] is True
+
+    render = function_source("render_episode")
+    assert "render_scene_with_shots" in render
+    assert "shots_rendered" in render
+    assert "probe_av_durations" in render
+    assert '"-shortest"' in render
+    assert "actual_duration" in render
 
 
 def test_bgm_is_built_as_per_scene_segments():

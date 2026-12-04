@@ -155,6 +155,31 @@ def test_explicit_vfx_contract_overrides_medium_fallback(monkeypatch):
     assert 'crop=iw:ih' not in filters
 
 
+def test_camera_json_pan_zoom_emits_when_ken_burns_base(monkeypatch):
+    monkeypatch.setenv('VFX_ENABLED', 'true')
+    monkeypatch.setenv('VFX_PRESET_MODE', 'safe')
+    scene = Scene(
+        emotion='neutral',
+        visual_medium='ANIME',
+        duration_sec=5.0,
+        camera_motion_type='KEN_BURNS',
+        camera_json={
+            'start_zoom': 1.0,
+            'end_zoom': 1.12,
+            'pan_x': 0.5,
+            'pan_y': -0.25,
+            'speed': 1.0,
+        },
+    )
+    camera_filter = vfx.build_camera_json_zoompan(scene, total_frames=120)
+    assert 'zoompan=z=' in camera_filter
+    assert 'iw-iw/zoom' in camera_filter
+    assert 'ih-ih/zoom' in camera_filter
+    assert '0.500' in camera_filter
+    assert '-0.250' in camera_filter
+    assert vfx.build_zoom_filter(scene, total_frames=120, base_filter=camera_filter) == ''
+
+
 def test_absent_explicit_fields_fall_back_to_medium_rules(monkeypatch):
     monkeypatch.setenv('VFX_ENABLED', 'true')
     monkeypatch.setenv('VFX_PRESET_MODE', 'safe')

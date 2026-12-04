@@ -85,6 +85,7 @@ VOICE_MASTER_FILTER = (
     "loudnorm=I=-18:TP=-2:LRA=11,"
     "aresample=48000"
 )
+MAX_SCENE_EXTENSION_SEC = float(os.getenv("MAX_SCENE_EXTENSION_SEC", "60"))
 
 TTS_LOCK = threading.Lock()
 TTS_CACHE: Dict[str, Any] = {}
@@ -208,6 +209,7 @@ class SceneManifestItem(BaseModel):
     shot_order: Optional[int] = None
     shot_type: Optional[str] = None
     camera_idx: Optional[int] = None
+    shot_manifest: List[Dict[str, Any]] = []
     transition_in: Optional[str] = None
     transition_out: Optional[str] = None
     first_frame_url: Optional[str] = None
@@ -241,6 +243,7 @@ class FfmpegEpisodeRequest(BaseModel):
     episode_no: int
     engine: str = "GITHUB_CPU_FFMPEG"
     target_duration_sec: Optional[float] = None
+    shot_level_assembly: bool = False
     ducking_db: float = -8.0
     crossfade_ms: int = 500
     target_loudness_lufs: float = -16.0
@@ -442,6 +445,39 @@ def probe_duration(file_path: str, default_sec: float = 5.0) -> float:
         return val if val > 0.2 else default_sec
     except Exception:
         return default_sec
+
+
+def probe_av_durations(file_path: str) -> Dict[str, float]:
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,duration",
+                "-of",
+                "json",
+                file_path,
+            ],
+            text=True,
+            timeout=30,
+        )
+        streams = json.loads(out or "{}").get("streams") or []
+        video = 0.0
+        audio = 0.0
+        for stream in streams:
+            try:
+                duration = float(stream.get("duration") or 0)
+            except (TypeError, ValueError):
+                duration = 0.0
+            if stream.get("codec_type") == "video":
+                video = max(video, duration)
+            elif stream.get("codec_type") == "audio":
+                audio = max(audio, duration)
+        return {"video_sec": video, "audio_sec": audio}
+    except Exception:
+        return {"video_sec": 0.0, "audio_sec": 0.0}
 
 
 # ==============================================================================
@@ -836,16 +872,20 @@ def measure_audio_stats(path: str) -> Dict[str, Any]:
 
 
 def fit_voice_to_scene(voice_dur: float, planned_dur: float) -> Tuple[float, str]:
-    """Keep the planned shot length unless the voice is materially longer."""
+    """Extend the visual timeline to fit the voice; compress only beyond the hard cap."""
     planned = max(1.0, float(planned_dur or 5.0))
     voice = max(0.1, float(voice_dur or 0.1))
     if voice <= max(0.5, planned - 0.05):
         return planned, f"apad=whole_dur={planned:.2f}"
-    if voice <= planned * 1.12:
+    max_extended = min(MAX_SCENE_EXTENSION_SEC, max(planned * 2.5, planned + 12.0))
+    if voice + 0.15 <= max_extended:
         fitted = max(planned, voice + 0.15)
         return fitted, f"apad=whole_dur={fitted:.2f}"
-    tempo = min(1.25, max(1.0, voice / max(0.5, planned - 0.10)))
-    return planned, f"atempo={tempo:.3f},apad=whole_dur={planned:.2f}"
+    tempo = min(2.0, max(1.0, voice / max(0.5, max_extended - 0.10)))
+    return (
+        max_extended,
+        f"atempo={tempo:.3f},atrim=0:{max_extended:.2f},apad=whole_dur={max_extended:.2f}",
+    )
 
 
 def _normalize_audio_token(value: Any) -> str:
@@ -1269,16 +1309,30 @@ def _with_vfx_scene_filter(scene: Any, base_vf: str, total_frames: int) -> str:
     return f"{base_vf},{extra}" if base_vf else extra
 
 
+def _idx_tag(idx: Any) -> str:
+    return f"{idx:03d}" if isinstance(idx, int) else str(idx)
+
+
+def _clone_scene(sc: SceneManifestItem) -> SceneManifestItem:
+    try:
+        return sc.model_copy(deep=True)
+    except AttributeError:
+        return sc.copy(deep=True)
+
+
 def render_single_scene_segment(
     sc: SceneManifestItem,
     tmpdir: str,
-    idx: int,
+    idx: Any,
     tg_cfg: Optional[TelegramUploadConfig] = None,
+    audio_only: bool = False,
+    planned_duration: Optional[float] = None,
 ) -> Dict[str, Any]:
-    seg_video_out = os.path.join(tmpdir, f"seg_video_{idx:03d}.mp4")
-    seg_voice_out = os.path.join(tmpdir, f"seg_voice_{idx:03d}.wav")
+    tag = _idx_tag(idx)
+    seg_video_out = os.path.join(tmpdir, f"seg_video_{tag}.mp4")
+    seg_voice_out = os.path.join(tmpdir, f"seg_voice_{tag}.wav")
 
-    raw_voice = os.path.join(tmpdir, f"raw_voice_{idx:03d}.wav")
+    raw_voice = os.path.join(tmpdir, f"raw_voice_{tag}.wav")
     has_voice_file = False
     voice_source = (
         f"tg://{sc.voice_audio_telegram_file_id}"
@@ -1288,7 +1342,7 @@ def render_single_scene_segment(
     if voice_source:
         has_voice_file = download_file(voice_source, raw_voice, tg_cfg)
 
-    scene_dur = float(sc.duration_sec or 5.0)
+    scene_dur = float(planned_duration or sc.duration_sec or 5.0)
     if has_voice_file:
         voice_dur = probe_duration(raw_voice, scene_dur)
         scene_dur, voice_filter = fit_voice_to_scene(voice_dur, scene_dur)
@@ -1331,11 +1385,11 @@ def render_single_scene_segment(
             timeout=60,
         )
 
-    seg_sfx_out = os.path.join(tmpdir, f"seg_sfx_{idx:03d}.wav")
+    seg_sfx_out = os.path.join(tmpdir, f"seg_sfx_{tag}.wav")
     downloaded_sfx = []
     for s_idx, sfx_item in enumerate(sc.sfx_tracks or []):
         if sfx_item.audio_url:
-            sfx_path = os.path.join(tmpdir, f"sfx_{idx:03d}_{s_idx}.mp3")
+            sfx_path = os.path.join(tmpdir, f"sfx_{tag}_{s_idx}.mp3")
             if download_file(sfx_item.audio_url, sfx_path):
                 downloaded_sfx.append(sfx_path)
 
@@ -1390,6 +1444,31 @@ def render_single_scene_segment(
             timeout=60,
         )
 
+    if audio_only:
+        return {
+            "video_path": None,
+            "voice_path": seg_voice_out,
+            "sfx_path": seg_sfx_out,
+            "duration_sec": scene_dur,
+            "subtitle_text": sc.subtitle_text,
+            "scene_order": sc.scene_order,
+            "parent_scene_order": sc.parent_scene_order,
+            "shot_id": sc.shot_id,
+            "shot_order": sc.shot_order,
+            "shot_type": sc.shot_type,
+            "camera_idx": sc.camera_idx,
+            "transition_in": sc.transition_in,
+            "transition_out": sc.transition_out,
+            "first_frame_url": sc.first_frame_url,
+            "last_frame_url": sc.last_frame_url,
+            "camera_json": sc.camera_json,
+            "continuity_json": sc.continuity_json,
+            "scene_state_json": sc.scene_state_json,
+            "keyframe_url": sc.keyframe_url,
+            "shots": [],
+            "shots_rendered": 0,
+        }
+
     visual_source = (
         f"tg://{sc.video_input_telegram_file_id}"
         if sc.video_input_telegram_file_id
@@ -1399,7 +1478,7 @@ def render_single_scene_segment(
             else (sc.video_input_url or sc.image_input_url)
         )
     )
-    raw_visual = os.path.join(tmpdir, f"raw_visual_{idx:03d}")
+    raw_visual = os.path.join(tmpdir, f"raw_visual_{tag}")
     has_visual = download_file(visual_source or "", raw_visual, tg_cfg)
 
     total_frames = max(24, int(round(scene_dur * 24)))
@@ -1480,7 +1559,19 @@ def render_single_scene_segment(
                 timeout=180,
             )
         else:
-            if cam_type in ("KEN_BURNS", "ZOOM"):
+            camera_filter = ""
+            try:
+                camera_filter = vfx_engine.build_camera_json_zoompan(
+                    sc, total_frames=total_frames
+                )
+            except Exception:
+                camera_filter = ""
+            if camera_filter:
+                vf = (
+                    f"scale=2560:1440:force_original_aspect_ratio=increase,crop=2560:1440,"
+                    f"{camera_filter},format=yuv420p"
+                )
+            elif cam_type in ("KEN_BURNS", "ZOOM"):
                 vf = (
                     f"scale=2560:1440:force_original_aspect_ratio=increase,crop=2560:1440,"
                     f"zoompan=z='min(zoom+0.0012,1.25)':"
@@ -1562,6 +1653,151 @@ def render_single_scene_segment(
         "continuity_json": sc.continuity_json,
         "scene_state_json": sc.scene_state_json,
         "keyframe_url": sc.keyframe_url,
+        "shots": [],
+        "shots_rendered": 1,
+    }
+
+
+def render_scene_with_shots(
+    sc: SceneManifestItem,
+    tmpdir: str,
+    idx: Any,
+    tg_cfg: Optional[TelegramUploadConfig] = None,
+) -> Dict[str, Any]:
+    shots = [
+        shot for shot in (sc.shot_manifest or []) if isinstance(shot, dict)
+    ]
+    shots.sort(key=lambda shot: int(shot.get("shot_order") or 0))
+    if not shots:
+        return render_single_scene_segment(sc, tmpdir, idx, tg_cfg)
+
+    planned = 0.0
+    for shot in shots:
+        try:
+            planned += max(0.1, float(shot.get("duration_sec") or shot.get("duration") or 0))
+        except (TypeError, ValueError):
+            continue
+    if planned <= 0:
+        planned = float(sc.duration_sec or 5.0)
+
+    audio_seg = render_single_scene_segment(
+        sc,
+        tmpdir,
+        f"{_idx_tag(idx)}_audio",
+        tg_cfg,
+        audio_only=True,
+        planned_duration=planned,
+    )
+    scene_dur = float(audio_seg["duration_sec"])
+    scale = scene_dur / planned if planned > 0 else 1.0
+
+    shot_list = os.path.join(tmpdir, f"shot_list_{_idx_tag(idx)}.txt")
+    shot_meta: List[Dict[str, Any]] = []
+    shot_videos: List[str] = []
+    with open(shot_list, "w") as handle:
+        for shot_index, shot in enumerate(shots):
+            try:
+                base_dur = max(
+                    0.5,
+                    float(
+                        shot.get("duration_sec")
+                        or shot.get("duration")
+                        or planned / max(1, len(shots))
+                    ),
+                )
+            except (TypeError, ValueError):
+                base_dur = planned / max(1, len(shots))
+            shot_dur = round(base_dur * scale, 3)
+            shot_scene = _clone_scene(sc)
+            shot_scene.parent_scene_order = sc.scene_order
+            shot_scene.shot_id = shot.get("shot_id")
+            shot_scene.shot_order = shot.get("shot_order")
+            shot_scene.shot_type = shot.get("shot_type")
+            shot_scene.camera_idx = shot.get("camera_idx")
+            shot_scene.duration_sec = shot_dur
+            shot_camera = shot.get("camera_json")
+            shot_scene.camera_json = shot_camera or sc.camera_json
+            if isinstance(shot_camera, dict) and shot_camera.get("movement"):
+                shot_scene.camera_motion_type = str(shot_camera.get("movement"))
+            shot_scene.first_frame_url = shot.get("first_frame_url") or sc.first_frame_url
+            shot_scene.last_frame_url = shot.get("last_frame_url") or sc.last_frame_url
+            shot_scene.transition_in = (
+                shot.get("transition_in") or (sc.transition_in if shot_index == 0 else None)
+            )
+            shot_scene.transition_out = (
+                shot.get("transition_out")
+                or (sc.transition_out if shot_index == len(shots) - 1 else None)
+            )
+            shot_scene.voice_audio_url = None
+            shot_scene.voice_audio_telegram_file_id = None
+            shot_scene.has_dialogue = False
+            shot_scene.subtitle_text = ""
+            shot_scene.sfx_tracks = []
+            shot_scene.sfx_hint = []
+            shot_scene.bgm_track_url = None
+            shot_seg = render_single_scene_segment(
+                shot_scene,
+                tmpdir,
+                f"{_idx_tag(idx)}_s{shot_index:02d}",
+                tg_cfg,
+            )
+            shot_videos.append(shot_seg["video_path"])
+            handle.write(f"file '{shot_seg['video_path']}'\n")
+            shot_meta.append(
+                {
+                    "shot_id": shot_scene.shot_id,
+                    "shot_order": shot_scene.shot_order,
+                    "shot_type": shot_scene.shot_type,
+                    "camera_idx": shot_scene.camera_idx,
+                    "duration_sec": shot_scene.duration_sec,
+                    "camera_json": shot_scene.camera_json,
+                    "first_frame_url": shot_scene.first_frame_url,
+                    "last_frame_url": shot_scene.last_frame_url,
+                    "transition_in": shot_scene.transition_in,
+                    "transition_out": shot_scene.transition_out,
+                }
+            )
+
+    scene_video = os.path.join(tmpdir, f"seg_video_{_idx_tag(idx)}.mp4")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            shot_list,
+            "-c",
+            "copy",
+            scene_video,
+        ],
+        check=True,
+        timeout=300,
+    )
+    return {
+        "video_path": scene_video,
+        "voice_path": audio_seg["voice_path"],
+        "sfx_path": audio_seg["sfx_path"],
+        "duration_sec": round(sum(item["duration_sec"] for item in shot_meta), 3),
+        "subtitle_text": sc.subtitle_text,
+        "scene_order": sc.scene_order,
+        "parent_scene_order": sc.parent_scene_order,
+        "shot_id": sc.shot_id,
+        "shot_order": sc.shot_order,
+        "shot_type": sc.shot_type,
+        "camera_idx": sc.camera_idx,
+        "transition_in": sc.transition_in,
+        "transition_out": sc.transition_out,
+        "first_frame_url": sc.first_frame_url,
+        "last_frame_url": sc.last_frame_url,
+        "camera_json": sc.camera_json,
+        "continuity_json": sc.continuity_json,
+        "scene_state_json": sc.scene_state_json,
+        "keyframe_url": sc.keyframe_url,
+        "shots": shot_meta,
+        "shots_rendered": len(shot_meta),
     }
 
 
@@ -1585,8 +1821,12 @@ def render_episode(req: FfmpegEpisodeRequest):
             subtitle_events = []
             cursor_sec = 0.0
 
+            use_shot_level = bool(req.shot_level_assembly)
             for idx, sc in enumerate(sorted_scenes):
-                seg = render_single_scene_segment(sc, tmpdir, idx, req.telegram_upload)
+                if use_shot_level and sc.shot_manifest:
+                    seg = render_scene_with_shots(sc, tmpdir, idx, req.telegram_upload)
+                else:
+                    seg = render_single_scene_segment(sc, tmpdir, idx, req.telegram_upload)
                 rendered_segments.append(seg)
                 dur = seg["duration_sec"]
                 if seg["subtitle_text"]:
@@ -1600,6 +1840,9 @@ def render_episode(req: FfmpegEpisodeRequest):
                 cursor_sec += dur
 
             total_ep_duration = max(1.0, cursor_sec)
+            shots_rendered = sum(
+                int(seg.get("shots_rendered", 1) or 1) for seg in rendered_segments
+            )
             target_duration = float(req.target_duration_sec or 0)
             duration_delta = total_ep_duration - target_duration if target_duration > 0 else 0.0
             duration_tolerance = max(5.0, target_duration * 0.02) if target_duration > 0 else 0.0
@@ -1741,16 +1984,30 @@ def render_episode(req: FfmpegEpisodeRequest):
                     "192k",
                     "-movflags",
                     "+faststart",
+                    "-shortest",
                     final_mp4,
                 ],
                 check=True,
                 timeout=600,
             )
 
+            actual_duration = probe_duration(final_mp4, total_ep_duration)
+            av_probe = probe_av_durations(final_mp4)
+            av_drift = abs(
+                float(av_probe.get("video_sec") or actual_duration)
+                - float(av_probe.get("audio_sec") or actual_duration)
+            )
+            if target_duration > 0:
+                duration_delta = actual_duration - target_duration
+                duration_status = (
+                    "PASS"
+                    if abs(duration_delta) <= duration_tolerance
+                    else "OUT_OF_TOLERANCE"
+                )
             file_size = os.path.getsize(final_mp4)
             caption = (
                 f"🎬 [MASTER EPISODE] Project: {req.project_id} | Episode: {req.episode_no} | "
-                f"Scenes: {len(sorted_scenes)} | Duration: {round(total_ep_duration, 1)}s"
+                f"Scenes: {len(sorted_scenes)} | Duration: {round(actual_duration, 1)}s"
             )
             tg_res = deliver_output(final_mp4, caption, req.telegram_upload)
             audio_stats = measure_audio_stats(final_mp4)
@@ -1759,7 +2016,10 @@ def render_episode(req: FfmpegEpisodeRequest):
                 "ok": True,
                 "engine": req.engine,
                 "episode_no": req.episode_no,
-                "duration_sec": round(total_ep_duration, 2),
+                "duration_sec": round(actual_duration, 3),
+                "planned_duration_sec": round(total_ep_duration, 3),
+                "actual_duration_sec": round(actual_duration, 3),
+                "av_drift_sec": round(av_drift, 3),
                 "target_duration_sec": round(target_duration, 2) if target_duration > 0 else None,
                 "duration_delta_sec": round(duration_delta, 2) if target_duration > 0 else None,
                 "duration_status": duration_status,
@@ -1780,10 +2040,11 @@ def render_episode(req: FfmpegEpisodeRequest):
                 "telegram_url": tg_res["telegram_url"],
                 "final_video_url": tg_res["telegram_url"],
                 "output_url": tg_res["telegram_url"],
-                "shots_rendered": len(sorted_scenes),
+                "shots_rendered": shots_rendered,
                 "artifact_manifest": [
                     {
                         "scene_order": seg.get("scene_order"),
+                        "shots": seg.get("shots", []),
                         "parent_scene_order": seg.get("parent_scene_order"),
                         "shot_id": seg.get("shot_id"),
                         "shot_order": seg.get("shot_order"),
